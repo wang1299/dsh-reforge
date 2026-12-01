@@ -49,8 +49,9 @@ export class ContrastiveAdapter extends LlmAdapter {
   private revision = 0; private code = ''; private fileDigest = ''; private failed: string[] = [];
   private note = ''; private checked = false; private attempted = new Set<Edit>();
   private lastName = '';
+  private routed = false;
   constructor(private readonly choose: Choose, private readonly arm: Arm, private readonly goal: string,
-    private readonly key: string, private readonly rotation: number, private readonly lookup: LookupInteraction) { super(); }
+    private readonly key: string, private readonly rotation: number, private readonly lookup: LookupInteraction, private readonly postcheck = false) { super(); }
   override providerRetryPolicy() { return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'local constrained decoder'); }
   private atToolCap() {
     if (this.tools + Number(this.arm === 'initial') < 12) return false;
@@ -93,13 +94,28 @@ export class ContrastiveAdapter extends LlmAdapter {
       return this.plan();
     }
     if (this.choices >= 8) { this.stopReason = 'decision_cap'; return null; }
+    if (this.postcheck && !this.checked) return { name: 'repair_check', args: this.args('reproduce') };
+    if (this.postcheck && this.arm === 'active' && !this.routed) {
+      this.routed = true; this.choices++;
+      const search = 'Look up source-verified experience using the reproduced symptoms.';
+      const direct = 'Continue repairing directly from the available evidence.';
+      const options = this.rotation < 2 ? [search,direct] : [direct,search];
+      const index = await this.choose(this.goal+'\nSource function:\n'+this.code+'\nVerified failing tests: '+this.failed.join(', ')+
+        '\nDecide whether the available evidence is sufficient to choose how the setting handles null.',options);
+      assert(options[index]);
+      if (options[index] === search) {
+        this.searchStage = 'after_reproduction';
+        return { name: 'search_experience', args: {} };
+      }
+      if (this.choices >= 8) { this.stopReason = 'decision_cap'; return null; }
+    }
     const menu: { label: string; action: string }[] = [];
     if (!this.checked) menu.push({ label: 'Reproduce the failure with the test tool.', action: 'check' });
     else for (let i = 0; i < edits.length; i++) {
       const edit = edits[(i+this.rotation) % edits.length]!;
       if (!this.attempted.has(edit)) menu.push({ label: 'Apply edit: '+strategies[edit], action: edit });
     }
-    if (this.arm === 'active' && !this.lookup.searches) menu.push({ label: 'Search for relevant verified repair experience now.', action: 'search' });
+    if (this.arm === 'active' && !this.lookup.searches && !this.routed) menu.push({ label: 'Search for relevant verified repair experience now.', action: 'search' });
     if (this.lookup.pending && !this.lookup.answers) menu.push({ label: 'Ask the owner to resolve the pending field-policy question.', action: 'clarify' });
     menu.push({ label: 'Stop without making a further repair.', action: 'stop' });
     const prompt = this.goal+'\nCurrent function:\n'+this.code+'\nObserved failed tests: '+(this.failed.join(', ') || 'none observed yet')+

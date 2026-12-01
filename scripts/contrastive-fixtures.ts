@@ -39,8 +39,14 @@ export const targets = [
   { key: 'offset', nullable: true, required: true, explicit: false },
   { key: 'limit', nullable: false, required: true, explicit: true },
 ] as const;
-export function targetCase(index: number): StudyCase {
-  const { key, nullable, required, explicit } = targets[index]!;
+export const postcheckTargets = [
+  { key: 'window', nullable: true, required: true, explicit: true },
+  { key: 'backoff', nullable: false, required: true, explicit: false },
+  { key: 'grace', nullable: false, required: false, explicit: true },
+  { key: 'capacity', nullable: true, required: false, explicit: false },
+] as const;
+export function targetCase(index: number, postcheck = false): StudyCase {
+  const { key, nullable, required, explicit } = (postcheck ? postcheckTargets : targets)[index]!;
   const facts = { field_nullable: nullable, field_required: required };
   const prompt = 'Repair integer setting "'+key+'". Preserve zero and follow the field policy for explicit null. Use fallback for missing optional input.' +
     (explicit ? (nullable ? ' An explicit null must pass through.' : ' An explicit null must raise ValueError.') : '');

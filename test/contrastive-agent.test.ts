@@ -35,6 +35,16 @@ test('verified SQLite revisions drive native search, owner clarification and ind
     const skip = await runContrastiveTrial(root,0,'active',execution,bank.eligible,rank,async (_,options) =>
       options.findIndex(o => o.startsWith('Reproduce') || o.startsWith('Apply edit: Read an integer setting by key. Preserve')));
     assert(skip.accepted && skip.searches === 0);
+    for (const route of ['Look up','Continue repairing']) {
+      const run = await runContrastiveTrial(root,2,'active',execution,bank.eligible,rank,async (prompt,options) => {
+        if (options.length === 2 && options.some(o => o.startsWith('Look up'))) {
+          assert(prompt.includes('Verified failing tests:') && prompt.includes('test_explicit_null'));
+          return options.findIndex(o => o.startsWith(route));
+        }
+        return options.findIndex(o => o.startsWith('Apply edit: Read an integer setting by key. Reject'));
+      },true);
+      assert(run.accepted && run.searches === Number(route === 'Look up') && run.decisions === 2);
+    }
     const [first, second] = bank.reports;
     await writeFile(join(root,first!.proofDigest+'.json'),'{}');
     assert.equal(bank.eligible().length,1);
