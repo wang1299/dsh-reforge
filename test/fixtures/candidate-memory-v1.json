@@ -1,0 +1,206 @@
+[
+  {
+    "split": "dev",
+    "id": "csv",
+    "strategies": [
+      "When importing rows with a repeated identifier, reject the second row and report a duplicate. Keep the first entry intact.",
+      "When importing rows with a repeated identifier, merge nonempty fields from the later row into the first entry."
+    ],
+    "queries": [
+      {
+        "text": "A CSV has two entries with the same ID. The importer must report the duplicate.",
+        "target": 0
+      },
+      {
+        "text": "同一个编号出现两次时，导入器要报错并保留第一条。",
+        "target": 0
+      },
+      {
+        "text": "A later CSV row should fill missing customer fields in the original row.",
+        "target": 1
+      },
+      {
+        "text": "导入时遇到重复编号，把后面一行的非空字段合并进去。",
+        "target": 1
+      },
+      {
+        "text": "Describe the CSV import dialog to new users.",
+        "target": null
+      },
+      {
+        "text": "编号重复时业务方尚未决定应报错还是合并。",
+        "target": null
+      }
+    ]
+  },
+  {
+    "split": "dev",
+    "id": "lease",
+    "strategies": [
+      "A worker finishing a leased job must reject completion after its lease expires. Require the active fencing token.",
+      "A worker may complete a job after its lease expires if no successor has claimed it. Check for a replacement owner before rejecting."
+    ],
+    "queries": [
+      {
+        "text": "An expired worker must be unable to acknowledge work even when nobody else claimed it.",
+        "target": 0
+      },
+      {
+        "text": "任务租约过期后，无论是否有接替者，都不接受旧工作者提交。",
+        "target": 0
+      },
+      {
+        "text": "Accept late acknowledgement if the queue still has no new owner for the task.",
+        "target": 1
+      },
+      {
+        "text": "租约超时但没有新执行者时，允许旧执行者确认完成。",
+        "target": 1
+      },
+      {
+        "text": "Translate the labels on the worker monitoring page.",
+        "target": null
+      },
+      {
+        "text": "请处理超时任务，产品还没决定是否接受旧执行者的结果。",
+        "target": null
+      }
+    ]
+  },
+  {
+    "split": "dev",
+    "id": "line",
+    "strategies": [
+      "Preserve carriage return and line feed bytes exactly when joining text chunks. Keep original line endings.",
+      "Normalize CRLF to a single LF when joining text chunks, including across chunk boundaries."
+    ],
+    "queries": [
+      {
+        "text": "The text joiner must round-trip the original bytes including Windows line endings.",
+        "target": 0
+      },
+      {
+        "text": "拼接文本片段以后必须逐字节可逆，保留原来的换行。",
+        "target": 0
+      },
+      {
+        "text": "The parser expects a single newline even if CR and LF arrive in separate packets.",
+        "target": 1
+      },
+      {
+        "text": "跨两个数据片的回车换行要合成一个 LF。",
+        "target": 1
+      },
+      {
+        "text": "List the names of all supported text encodings in the manual.",
+        "target": null
+      },
+      {
+        "text": "换行拼接出了问题，预期的输出格式还没明确。",
+        "target": null
+      }
+    ]
+  },
+  {
+    "split": "test",
+    "id": "stock",
+    "strategies": [
+      "Reserve stock atomically for the entire order. If any item is unavailable, undo all earlier reservations.",
+      "Keep successful stock reservations when a later item is unavailable. Retry just the unreserved order lines."
+    ],
+    "queries": [
+      {
+        "text": "Inventory reservation is all-or-nothing: return the quantities already reserved when one item runs out.",
+        "target": 0
+      },
+      {
+        "text": "同一订单某个商品缺货时，要把前面已占用的库存全部释放。",
+        "target": 0
+      },
+      {
+        "text": "Some order lines already have stock reserved. When another line fails, retry only the outstanding lines.",
+        "target": 1
+      },
+      {
+        "text": "预留库存时某一行缺货，不要丢掉前面已成功的预留。",
+        "target": 1
+      },
+      {
+        "text": "Translate the inventory reservation dialog into French.",
+        "target": null
+      },
+      {
+        "text": "库存不足后怎么做还没定，需要产品先决定部分成功是否允许。",
+        "target": null
+      }
+    ]
+  },
+  {
+    "split": "test",
+    "id": "ttl",
+    "strategies": [
+      "Use a fixed cache expiry from insertion time. Successful reads never extend the deadline.",
+      "Use a sliding cache expiry. Every successful read extends the deadline by the original lifetime."
+    ],
+    "queries": [
+      {
+        "text": "A frequently accessed entry must still expire ten minutes after insertion.",
+        "target": 0
+      },
+      {
+        "text": "无论读取多少次，缓存都应在写入十分钟后到期。",
+        "target": 0
+      },
+      {
+        "text": "Keep hot entries alive by renewing their expiry on each cache hit.",
+        "target": 1
+      },
+      {
+        "text": "命中缓存时重新计算有效期，让常用条目保持可用。",
+        "target": 1
+      },
+      {
+        "text": "Draw icons for the cache status page.",
+        "target": null
+      },
+      {
+        "text": "缓存到期时间不清楚，规格还未决定采用固定或滑动窗口。",
+        "target": null
+      }
+    ]
+  },
+  {
+    "split": "test",
+    "id": "dst",
+    "strategies": [
+      "For an ambiguous wall-clock time during fall-back, resolve to the earlier of the two UTC instants.",
+      "For an ambiguous wall-clock time during fall-back, resolve to the later of the two UTC instants."
+    ],
+    "queries": [
+      {
+        "text": "For the repeated local hour after daylight saving ends, choose the first occurrence.",
+        "target": 0
+      },
+      {
+        "text": "夏令时结束时本地时刻出现两次，要取较早的那个 UTC 时刻。",
+        "target": 0
+      },
+      {
+        "text": "A booking in the repeated hour must refer to the second occurrence, after the clocks turn back.",
+        "target": 1
+      },
+      {
+        "text": "回拨后重复的本地时刻需要解释为第二次出现。",
+        "target": 1
+      },
+      {
+        "text": "Write release notes for the timezone picker.",
+        "target": null
+      },
+      {
+        "text": "有歧义的本地时刻需要处理，但用户没有指定采用第一次还是第二次。",
+        "target": null
+      }
+    ]
+  }
+]

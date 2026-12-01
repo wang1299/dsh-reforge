@@ -1,0 +1,120 @@
+"""CPU-only inference on bounded text. export uses the public fixture; rank reads one request on stdin."""
+import hashlib
+import importlib.metadata
+import json
+import math
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / ".probe-work"
+CORPUS = ROOT / "test/fixtures/candidate-memory-v1.json"
+CROSS_REV = "1427fd652930e4ba29e8149678df786c240d8825"
+CROSS_FILES = {
+    "model_quint8_avx2.onnx": "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b",
+    "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+}
+
+
+def checked(path, expected):
+    with path.open("rb") as stream:
+        h = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(block)
+    if h.hexdigest() != expected:
+        raise ValueError("Unexpected model artifact")
+    return str(path)
+
+
+class Model:
+    def __init__(self, model, tokenizer, pad):
+        from tokenizers import Tokenizer
+        import onnxruntime as ort
+        self.tokenizer = Tokenizer.from_file(tokenizer)
+        self.tokenizer.no_truncation()
+        self.tokenizer.enable_padding(pad_id=self.tokenizer.token_to_id(pad), pad_token=pad)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(model, sess_options=options, providers=["CPUExecutionProvider"])
+
+    def predict(self, texts):
+        import numpy as np
+        batch = self.tokenizer.encode_batch(texts)
+        if max(len(item.ids) for item in batch) > 128:
+            raise ValueError("Over-length input")
+        fields = {"input_ids": "ids", "attention_mask": "attention_mask", "token_type_ids": "type_ids"}
+        feed = {entry.name: np.array([getattr(item, fields[entry.name]) for item in batch], dtype=np.int64)
+                for entry in self.session.get_inputs()}
+        output = self.session.run(None, feed)[0]
+        if output.shape[0] != len(batch) or not np.isfinite(output).all():
+            raise ValueError("Invalid inference output")
+        return output, feed["attention_mask"]
+
+
+class Ranker:
+    def __init__(self):
+        sys.path.insert(0, str(WORK / "t056-python-packages"))
+        for name, version in {"onnxruntime": "1.23.2", "tokenizers": "0.23.3", "numpy": "2.2.6"}.items():
+            if importlib.metadata.version(name) != version:
+                raise ValueError("Unexpected optional runtime")
+        dense = json.loads((ROOT / "compat/retrieval-embedding/model.json").read_text())
+        paths = [checked(WORK / "t056-model" / f["path"], f["sha256"]) for f in dense["files"][:2]]
+        self.dense = Model(*paths, "<pad>")
+        self.cross = Model(*[checked(WORK / "candidate-cross" / f, h) for f, h in CROSS_FILES.items()], "<pad>")
+
+    def embed(self, texts):
+        import numpy as np
+        hidden, mask = self.dense.predict(texts)
+        if hidden.ndim != 3 or hidden.shape[-1] != 384:
+            raise ValueError("Invalid dense output")
+        weights = mask[..., None].astype(np.float32)
+        vec = (hidden * weights).sum(axis=1) / weights.sum(axis=1)
+        return vec / np.linalg.norm(vec, axis=1, keepdims=True)
+
+    def rank(self, query, docs, vectors):
+        start = time.perf_counter()
+        similarities = vectors @ self.embed([query])[0]
+        order = sorted(range(len(docs)), key=lambda i: (-float(similarities[i]), docs[i]["id"]))[:3]
+        middle = time.perf_counter()
+        logits, _ = self.cross.predict([(query, docs[i]["text"]) for i in order])
+        end = time.perf_counter()
+        if logits.shape != (len(order), 1):
+            raise ValueError("Expected one relevance logit per pair")
+        rows = [{"id": docs[i]["id"], "dense": round(float(similarities[i]), 7), "cross": round(float(logits[j, 0]), 7)}
+                for j, i in enumerate(order)]
+        if not all(math.isfinite(r[k]) for r in rows for k in ("dense", "cross")):
+            raise ValueError("Invalid scores")
+        return {"rows": rows, "denseMs": round(1000 * (middle-start), 3), "rerankMs": round(1000 * (end-middle), 3)}
+
+
+def main():
+    if sys.argv[1:] not in (["export"], ["rank"]):
+        raise SystemExit("Usage: candidate-memory-score.py export | rank")
+    model = Ranker()
+    if sys.argv[1] == "rank":
+        raw = sys.stdin.buffer.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("Input too large")
+        request = json.loads(raw)
+        docs, query = request["candidates"], request["query"]
+        if not 1 <= len(docs) <= 12 or not 0 < len(query) <= 1000:
+            raise ValueError("Invalid ranking request")
+        result = model.rank(query, docs, model.embed([d["text"] for d in docs]))
+        print(json.dumps(result))
+        return
+    raw = CORPUS.read_text(encoding="utf-8")
+    families = json.loads(raw)
+    results = {}
+    for split in ("dev", "test"):
+        items = [f for f in families if f["split"] == split]
+        docs = [{"id": f["id"]+"-"+str(i), "text": text} for f in items for i, text in enumerate(f["strategies"])]
+        vectors = model.embed([doc["text"] for doc in docs])
+        results[split] = {f["id"]+"-"+str(i): model.rank(q["text"], docs, vectors)
+                          for f in items for i, q in enumerate(f["queries"])}
+    print(json.dumps({"schema": 1, "crossRevision": CROSS_REV, "fixtureSha": hashlib.sha256(raw.encode()).hexdigest(),
+                      "results": results}, separators=(",", ":"), allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

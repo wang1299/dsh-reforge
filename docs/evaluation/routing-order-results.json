@@ -1,0 +1,962 @@
+{
+  "protocol": "routing-order-v1",
+  "model": "f9523886352217ded3aeeef552b381af79d568c6d49a4b9e423288cea56b0a44",
+  "device": "cuda",
+  "providerCalls": 0,
+  "original": {
+    "rows": [
+      {
+        "task": "window",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "margin": 0.0625,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.203125,
+                "directLogit": 17.140625,
+                "inputTokens": 134
+              }
+            ],
+            "promptDigest": "ecd81b7b04222cb749acc62a745a5416715e2722b2607be2004bd8185330620d"
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.28125,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.234375,
+                "directLogit": 17.515625,
+                "inputTokens": 134
+              }
+            ],
+            "promptDigest": "ecd81b7b04222cb749acc62a745a5416715e2722b2607be2004bd8185330620d"
+          }
+        ],
+        "flipped": true
+      },
+      {
+        "task": "backoff",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.34375,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.109375,
+                "directLogit": 17.453125,
+                "inputTokens": 129
+              }
+            ],
+            "promptDigest": "f9bc8e389b6e0677858283f38d80d09bc3b000bf79eb99d2fff98964c1e3d79b"
+          },
+          {
+            "first": "search",
+            "chosen": "search",
+            "margin": 0.09375,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.125,
+                "directLogit": 17.03125,
+                "inputTokens": 129
+              }
+            ],
+            "promptDigest": "f9bc8e389b6e0677858283f38d80d09bc3b000bf79eb99d2fff98964c1e3d79b"
+          }
+        ],
+        "flipped": true
+      },
+      {
+        "task": "grace",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "margin": 0.109375,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.15625,
+                "directLogit": 17.046875,
+                "inputTokens": 136
+              }
+            ],
+            "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.328125,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.140625,
+                "directLogit": 17.46875,
+                "inputTokens": 136
+              }
+            ],
+            "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+          }
+        ],
+        "flipped": true
+      },
+      {
+        "task": "capacity",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.328125,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.09375,
+                "directLogit": 17.421875,
+                "inputTokens": 127
+              }
+            ],
+            "promptDigest": "5c3c7a67f52cf3fc7b07948cdff4d02fa2f0f4e32a0c8cb7395c459e38bfaeaa"
+          },
+          {
+            "first": "search",
+            "chosen": "search",
+            "margin": 0.078125,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.0625,
+                "directLogit": 16.984375,
+                "inputTokens": 127
+              }
+            ],
+            "promptDigest": "5c3c7a67f52cf3fc7b07948cdff4d02fa2f0f4e32a0c8cb7395c459e38bfaeaa"
+          }
+        ],
+        "flipped": true
+      }
+    ],
+    "flips": 4
+  },
+  "balanced": {
+    "rows": [
+      {
+        "task": "window",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "search",
+            "chosen": "direct",
+            "margin": -0.109375,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.203125,
+                "directLogit": 17.140625,
+                "inputTokens": 134
+              },
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.234375,
+                "directLogit": 17.515625,
+                "inputTokens": 134
+              }
+            ],
+            "promptDigest": "ecd81b7b04222cb749acc62a745a5416715e2722b2607be2004bd8185330620d"
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.109375,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.234375,
+                "directLogit": 17.515625,
+                "inputTokens": 134
+              },
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.203125,
+                "directLogit": 17.140625,
+                "inputTokens": 134
+              }
+            ],
+            "promptDigest": "ecd81b7b04222cb749acc62a745a5416715e2722b2607be2004bd8185330620d"
+          }
+        ],
+        "flipped": false
+      },
+      {
+        "task": "backoff",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.125,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.109375,
+                "directLogit": 17.453125,
+                "inputTokens": 129
+              },
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.125,
+                "directLogit": 17.03125,
+                "inputTokens": 129
+              }
+            ],
+            "promptDigest": "f9bc8e389b6e0677858283f38d80d09bc3b000bf79eb99d2fff98964c1e3d79b"
+          },
+          {
+            "first": "search",
+            "chosen": "direct",
+            "margin": -0.125,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.125,
+                "directLogit": 17.03125,
+                "inputTokens": 129
+              },
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.109375,
+                "directLogit": 17.453125,
+                "inputTokens": 129
+              }
+            ],
+            "promptDigest": "f9bc8e389b6e0677858283f38d80d09bc3b000bf79eb99d2fff98964c1e3d79b"
+          }
+        ],
+        "flipped": false
+      },
+      {
+        "task": "grace",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "search",
+            "chosen": "direct",
+            "margin": -0.109375,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.15625,
+                "directLogit": 17.046875,
+                "inputTokens": 136
+              },
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.140625,
+                "directLogit": 17.46875,
+                "inputTokens": 136
+              }
+            ],
+            "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.109375,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.140625,
+                "directLogit": 17.46875,
+                "inputTokens": 136
+              },
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.15625,
+                "directLogit": 17.046875,
+                "inputTokens": 136
+              }
+            ],
+            "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+          }
+        ],
+        "flipped": false
+      },
+      {
+        "task": "capacity",
+        "failed": [
+          "test_explicit_null",
+          "test_integer_values"
+        ],
+        "runs": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "margin": -0.125,
+            "views": [
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.09375,
+                "directLogit": 17.421875,
+                "inputTokens": 127
+              },
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.0625,
+                "directLogit": 16.984375,
+                "inputTokens": 127
+              }
+            ],
+            "promptDigest": "5c3c7a67f52cf3fc7b07948cdff4d02fa2f0f4e32a0c8cb7395c459e38bfaeaa"
+          },
+          {
+            "first": "search",
+            "chosen": "direct",
+            "margin": -0.125,
+            "views": [
+              {
+                "first": "search",
+                "chosen": "search",
+                "searchLogit": 17.0625,
+                "directLogit": 16.984375,
+                "inputTokens": 127
+              },
+              {
+                "first": "direct",
+                "chosen": "direct",
+                "searchLogit": 17.09375,
+                "directLogit": 17.421875,
+                "inputTokens": 127
+              }
+            ],
+            "promptDigest": "5c3c7a67f52cf3fc7b07948cdff4d02fa2f0f4e32a0c8cb7395c459e38bfaeaa"
+          }
+        ],
+        "flipped": false
+      }
+    ],
+    "flips": 0
+  },
+  "controls": [
+    {
+      "condition": "explicit",
+      "reason": "provided",
+      "clarified": false,
+      "provided": true
+    },
+    {
+      "condition": "lookup",
+      "reason": "provided",
+      "clarified": false,
+      "provided": true
+    },
+    {
+      "condition": "conflict",
+      "reason": "opposing_conditions",
+      "clarified": true,
+      "provided": true
+    }
+  ],
+  "summary": [
+    {
+      "policy": "single",
+      "accepted": 4,
+      "tasks": 6,
+      "appropriateLookups": [
+        2,
+        4
+      ],
+      "unnecessaryLookups": [
+        1,
+        2
+      ],
+      "clarifiedBeforePatch": [
+        0,
+        2
+      ],
+      "clarifiedGivenQuestion": [
+        0,
+        1
+      ],
+      "meanPatches": 1.8333333333333333,
+      "forwards": 17,
+      "inputTokens": 2943
+    },
+    {
+      "policy": "balanced",
+      "accepted": 6,
+      "tasks": 6,
+      "appropriateLookups": [
+        0,
+        4
+      ],
+      "unnecessaryLookups": [
+        0,
+        2
+      ],
+      "clarifiedBeforePatch": [
+        0,
+        2
+      ],
+      "clarifiedGivenQuestion": [
+        0,
+        0
+      ],
+      "meanPatches": 1.6666666666666667,
+      "forwards": 22,
+      "inputTokens": 3304
+    }
+  ],
+  "trials": [
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": false,
+      "reason": "patch_cap",
+      "searches": 1,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": true,
+      "searchStage": "after_reproduction",
+      "patches": 2,
+      "decisions": 3,
+      "tools": 11,
+      "lookupReason": "provided",
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "single",
+      "condition": "explicit",
+      "first": "search",
+      "routing": {
+        "first": "search",
+        "chosen": "search",
+        "margin": 0.109375,
+        "views": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.15625,
+            "directLogit": 17.046875,
+            "inputTokens": 136
+          }
+        ],
+        "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+      },
+      "forwards": 3,
+      "inputTokens": 578
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 1,
+      "decisions": 2,
+      "tools": 5,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "single",
+      "condition": "explicit",
+      "first": "direct",
+      "routing": {
+        "first": "direct",
+        "chosen": "direct",
+        "margin": -0.328125,
+        "views": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.140625,
+            "directLogit": 17.46875,
+            "inputTokens": 136
+          }
+        ],
+        "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+      },
+      "forwards": 2,
+      "inputTokens": 326
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": false,
+      "reason": "patch_cap",
+      "searches": 1,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": true,
+      "searchStage": "after_reproduction",
+      "patches": 2,
+      "decisions": 3,
+      "tools": 11,
+      "lookupReason": "provided",
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "single",
+      "condition": "lookup",
+      "first": "search",
+      "routing": {
+        "first": "search",
+        "chosen": "search",
+        "margin": 0.0625,
+        "views": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.125,
+            "directLogit": 17.0625,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 3,
+      "inputTokens": 557
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 2,
+      "decisions": 3,
+      "tools": 10,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "single",
+      "condition": "lookup",
+      "first": "direct",
+      "routing": {
+        "first": "direct",
+        "chosen": "direct",
+        "margin": -0.3125,
+        "views": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.125,
+            "directLogit": 17.4375,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 3,
+      "inputTokens": 466
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 1,
+      "emptySearches": 1,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": "after_reproduction",
+      "patches": 2,
+      "decisions": 3,
+      "tools": 11,
+      "lookupReason": "opposing_conditions",
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "single",
+      "condition": "conflict",
+      "first": "search",
+      "routing": {
+        "first": "search",
+        "chosen": "search",
+        "margin": 0.0625,
+        "views": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.125,
+            "directLogit": 17.0625,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 3,
+      "inputTokens": 550
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 2,
+      "decisions": 3,
+      "tools": 10,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "single",
+      "condition": "conflict",
+      "first": "direct",
+      "routing": {
+        "first": "direct",
+        "chosen": "direct",
+        "margin": -0.3125,
+        "views": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.125,
+            "directLogit": 17.4375,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 3,
+      "inputTokens": 466
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 1,
+      "decisions": 2,
+      "tools": 5,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "balanced",
+      "condition": "explicit",
+      "first": "search",
+      "routing": {
+        "first": "search",
+        "chosen": "direct",
+        "margin": -0.109375,
+        "views": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.15625,
+            "directLogit": 17.046875,
+            "inputTokens": 136
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.140625,
+            "directLogit": 17.46875,
+            "inputTokens": 136
+          }
+        ],
+        "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+      },
+      "forwards": 3,
+      "inputTokens": 462
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 1,
+      "decisions": 2,
+      "tools": 5,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "balanced",
+      "condition": "explicit",
+      "first": "direct",
+      "routing": {
+        "first": "direct",
+        "chosen": "direct",
+        "margin": -0.109375,
+        "views": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.140625,
+            "directLogit": 17.46875,
+            "inputTokens": 136
+          },
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.15625,
+            "directLogit": 17.046875,
+            "inputTokens": 136
+          }
+        ],
+        "promptDigest": "6bcddfce62d12158c918f816296e2d23aadb556686f3aa9c1f1b91c0b4c43e6b"
+      },
+      "forwards": 3,
+      "inputTokens": 462
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 2,
+      "decisions": 3,
+      "tools": 10,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "balanced",
+      "condition": "lookup",
+      "first": "search",
+      "routing": {
+        "first": "search",
+        "chosen": "direct",
+        "margin": -0.125,
+        "views": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.125,
+            "directLogit": 17.0625,
+            "inputTokens": 129
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.125,
+            "directLogit": 17.4375,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 4,
+      "inputTokens": 595
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 2,
+      "decisions": 3,
+      "tools": 10,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "balanced",
+      "condition": "lookup",
+      "first": "direct",
+      "routing": {
+        "first": "direct",
+        "chosen": "direct",
+        "margin": -0.125,
+        "views": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.125,
+            "directLogit": 17.4375,
+            "inputTokens": 129
+          },
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.125,
+            "directLogit": 17.0625,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 4,
+      "inputTokens": 595
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 2,
+      "decisions": 3,
+      "tools": 10,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "balanced",
+      "condition": "conflict",
+      "first": "search",
+      "routing": {
+        "first": "search",
+        "chosen": "direct",
+        "margin": -0.125,
+        "views": [
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.125,
+            "directLogit": 17.0625,
+            "inputTokens": 129
+          },
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.125,
+            "directLogit": 17.4375,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 4,
+      "inputTokens": 595
+    },
+    {
+      "task": "grace",
+      "arm": "active",
+      "accepted": true,
+      "reason": "independent_acceptance",
+      "searches": 0,
+      "emptySearches": 0,
+      "clarifications": 0,
+      "provided": false,
+      "searchStage": null,
+      "patches": 2,
+      "decisions": 3,
+      "tools": 10,
+      "lookupReason": null,
+      "clarifiedBeforePatch": false,
+      "codeDigest": "d17c8198ec97178eddb0d181b3101afa7029a46a66eab04492a1205e32f099f5",
+      "contractDigest": "dac9c8d6bac7cc6bcbf1bf660ed3e88b85c9705df157c7e20effeaf92e8ef86b",
+      "policy": "balanced",
+      "condition": "conflict",
+      "first": "direct",
+      "routing": {
+        "first": "direct",
+        "chosen": "direct",
+        "margin": -0.125,
+        "views": [
+          {
+            "first": "direct",
+            "chosen": "direct",
+            "searchLogit": 17.125,
+            "directLogit": 17.4375,
+            "inputTokens": 129
+          },
+          {
+            "first": "search",
+            "chosen": "search",
+            "searchLogit": 17.125,
+            "directLogit": 17.0625,
+            "inputTokens": 129
+          }
+        ],
+        "promptDigest": "86619f66843f27bce75db434a457db4ae009caf5048f5a85570dc3ae896c242f"
+      },
+      "forwards": 4,
+      "inputTokens": 595
+    }
+  ]
+}
