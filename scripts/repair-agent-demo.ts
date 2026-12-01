@@ -34,13 +34,13 @@ export const repairDemoScenarios = ['happy', 'replan', 'self_report', 'unknown']
 type Scenario = typeof repairDemoScenarios[number];
 const provider = 'reforge-repair-scripted';
 type ModelResult = { result: RepairReceipt; context: { text: string; bytes: number; memory: string } };
-class RepairScript extends LlmAdapter {
+export class RepairScript extends LlmAdapter {
   calls = 0; nativeCalls = 0; providedMemoryRequests = 0; projectionChecks = 0; largestProjectionBytes = 0;
   private action = 0; private revision = 0; private fileDigest = '';
   constructor(private readonly reference: string, private readonly before: string, private readonly scenario: Scenario,
     private readonly expectedExperienceId: string | null) { super(); }
   override providerRetryPolicy() { return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'zero-HTTP repair rehearsal'); }
-  private last(options: GenerateOptions): ModelResult | undefined {
+  protected last(options: GenerateOptions): ModelResult | undefined {
     const result = options.messages.filter(m => m.role === 'tool').at(-1);
     if (!result || result.role !== 'tool') return;
     assert(!result.isError, 'Native transport failure is not a controller receipt');
@@ -112,20 +112,9 @@ export async function repairDemo(scenario: Scenario = 'happy') {
   };
   if (scenario === 'unknown') workspace.check = async () => { throw new Error('Injected unknown tool transport'); };
   const runner = new RepairAgent(item.prompt, workspace, memory);
-  const adapter = new RepairScript(item.reference, item.before, scenario, selection.experience?.id ?? null); const ctx = new Context();
+  const adapter = new RepairScript(item.reference, item.before, scenario, selection.experience?.id ?? null);
   try {
-    for (const plugin of [SessionStore, SessionProjectionRegistry, AgentRegistry, LlmRuntime]) await ctx.plugin(plugin).await();
-    await ctx.plugin(SystemPrompt, {}).await(); await ctx.plugin(ToolRuntime, { mode: 'native' }).await();
-    bindRepairTools(ctx, runner); ctx.llm.registerAdapter([provider], adapter);
-    await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 }).await();
-    const handle = await ctx.agents.create({ sessionId: SessionId('repair-example-' + randomUUID()), meta: {}, agentOptions: { provider, model: 'scripted', maxTokens: 2048 } });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: runner.context().text }] }));
-      await Promise.race([handle.agent.whenIdle(), new Promise<never>((_, reject) => { timer = setTimeout(() => {
-        runner.cancel(); handle.agent.cancel({ kind: 'hook', reason: 'repair_demo_deadline' }); reject(new Error('Demo deadline'));
-      }, 90000); })]); runner.finishTurn();
-    } finally { clearTimeout(timer); await handle.dispose(); }
+    await runRepairLoop(runner, adapter);
     const report = { schemaVersion: 1, kind: 'scripted-native-repair-agent', scenario, realModel: false, benefitEvaluated: false, providerHttpCalls: 0,
       sourceProofs: bank.proofs.map(p => ({ source: p.source, baseRejected: (p.base as { failures: number }).failures > 0,
         fixedPassed: (p.fixed as { exitCode: number }).exitCode === 0, regressionPassed: (p.regression as { exitCode: number }).exitCode === 0 })),
@@ -134,7 +123,27 @@ export async function repairDemo(scenario: Scenario = 'happy') {
       controller: runner.report() };
     await writeFile(join(root, 'report.json'), JSON.stringify(report, null, 2), { flag: 'wx', mode: 0o600 });
     return { root, report };
-  } finally { await ctx.fiber.dispose(); bank.store.close(); }
+  } finally { bank.store.close(); }
+}
+
+export async function runRepairLoop(runner: RepairAgent, adapter: RepairScript, register?: (ctx: Context) => void, initialReference?: string) {
+  const ctx = new Context();
+  try {
+    for (const plugin of [SessionStore, SessionProjectionRegistry, AgentRegistry, LlmRuntime]) await ctx.plugin(plugin).await();
+    await ctx.plugin(SystemPrompt, {}).await(); await ctx.plugin(ToolRuntime, { mode: 'native' }).await();
+    bindRepairTools(ctx, runner); register?.(ctx); ctx.llm.registerAdapter([provider], adapter);
+    await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 }).await();
+    const handle = await ctx.agents.create({ sessionId: SessionId('repair-example-' + randomUUID()), meta: {}, agentOptions: { provider, model: 'scripted', maxTokens: 2048 } });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const content = [{ type: 'text' as const, text: runner.context().text }];
+      if (initialReference) content.push({ type: 'text', text: initialReference });
+      handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content }));
+      await Promise.race([handle.agent.whenIdle(), new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        runner.cancel(); handle.agent.cancel({ kind: 'hook', reason: 'repair_demo_deadline' }); reject(new Error('Demo deadline'));
+      }, 90000); })]); runner.finishTurn();
+    } finally { clearTimeout(timer); await handle.dispose(); }
+  } finally { await ctx.fiber.dispose(); }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

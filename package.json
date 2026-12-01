@@ -128,6 +128,8 @@
     "memory:contracts": "tsc && node dist/scripts/semantic-memory-contracts.js",
     "memory:evaluate": "tsc && node dist/scripts/semantic-memory-evaluate.js",
     "agent:demo": "tsc && node dist/scripts/repair-agent-demo.js",
+    "memory:candidates": "tsc && node dist/scripts/candidate-memory-evaluate.js",
+    "agent:active-memory": "tsc && node dist/scripts/active-memory-demo.js",
     "memory:demo": "tsc && node dist/scripts/memory-review-demo.js",
     "example:repair-agent": "node dist/scripts/repair-agent-demo.js",
     "example:semantic-memory": "node examples/semantic-memory/replay.mjs"
