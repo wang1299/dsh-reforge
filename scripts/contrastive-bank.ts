@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { digest } from '../src/domain.js';
 import { applicability, git, snapshot } from '../src/repository.js';
@@ -12,6 +12,7 @@ import { contract, implementation, schema, strategies, type Facts, type Predicat
 import { hypotheses, validateHypothesis, type BoundMemory, type Observation } from './contrastive-memory.js';
 import { studyChildEnvironment, type StudyExecutionPort } from './study-bounded-python.js';
 import { ownedStudyPath } from './study-owned-path.js';
+import { withStudyGit } from './study-git.js';
 
 export type Choose = (prompt: string, options: string[]) => Promise<number>;
 export interface SourceReport {
@@ -19,6 +20,25 @@ export interface SourceReport {
   proposed: Predicate; discovery: number; validation: number; proofDigest: string; modelFirst: boolean;
 }
 const property = 'timeout';
+const predicate = z.object({ field: z.enum(['field_nullable','field_required']), value: z.boolean() }).strict();
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const proofSchema = z.object({ condition: predicate, strategyDigest: hash, testsDigest: hash,
+  rows: z.array(z.object({ facts: z.object({ field_nullable: z.boolean(), field_required: z.boolean() }).strict(),
+    split: z.enum(['discovery','validation']), passes: z.boolean(), controlsPass: z.boolean() }).strict()).length(6) }).strict();
+function readSmall(path: string) {
+  assert.equal(realpathSync(path), resolve(path));
+  const item = lstatSync(path); assert(item.isFile() && item.nlink === 1 && item.size <= 8192);
+  const fd = openSync(path,'r');
+  try {
+    const opened = fstatSync(fd); assert(opened.ino === item.ino && opened.dev === item.dev && opened.size === item.size);
+    const bytes = Buffer.alloc(item.size+1);
+    const n = readSync(fd,bytes,0,bytes.length,0);
+    assert(n === item.size && realpathSync(path) === resolve(path)); return bytes.subarray(0,n);
+  } finally { closeSync(fd); }
+}
+function contractDigest(rows: readonly Observation[]) {
+  return digest(rows.map(r => contract(property,r.facts,r.split === 'discovery' ? 7 : 31)).join('\n'));
+}
 async function observe(root: string, execution: StudyExecutionPort, code: string, split: Observation['split']) {
   const folder = await newStudyRoot(root);
   await writeFile(join(folder, 'target.py'), code, { flag: 'wx' }); execution.validate(code);
@@ -39,6 +59,9 @@ async function observe(root: string, execution: StudyExecutionPort, code: string
 }
 
 export async function buildContrastiveBank(root: string, python: string, execution: StudyExecutionPort, choose?: Choose) {
+  return withStudyGit(() => buildSources(root,python,execution,choose));
+}
+async function buildSources(root: string, python: string, execution: StudyExecutionPort, choose?: Choose) {
   const repo = join(root, 'sources'); await mkdir(repo);
   git(repo, ['init', '-b', 'codex/contrastive-source']);
   git(repo, ['config', 'user.name', 'Reforge Study']); git(repo, ['config', 'user.email', 'study@example.invalid']);
@@ -84,8 +107,7 @@ export async function buildContrastiveBank(root: string, python: string, executi
       const candidates = [options[firstChoice]!, ...options.filter((_, i) => i !== firstChoice)];
       const validated = candidates.filter(p => validateHypothesis(rows, p));
       assert.equal(validated.length, 1, 'Condition is not uniquely supported'); const condition = validated[0]!;
-      const proof = { strategyDigest: digest(source), testsDigest: digest([7,31].flatMap(n => rows.filter(r => r.split ===
-        (n === 7 ? 'discovery' : 'validation')).map(r => contract(property, r.facts, n))).join('\n')), rows, condition };
+      const proof = { strategyDigest: digest(source), testsDigest: contractDigest(rows), rows, condition };
       const proofDigest = digest(JSON.stringify(proof));
       await writeFile(join(root, proofDigest+'.json'), JSON.stringify(proof), { flag: 'wx' });
       const revision = service.revise(first.id, previous.revision, { ...input, recommendations: [
@@ -108,15 +130,14 @@ export async function buildContrastiveBank(root: string, python: string, executi
 
 /** Reopen the study's own evidence and owner rules in a later session. */
 export async function openContrastiveBank(root: string, python: string) {
-  const predicate = z.object({ field: z.enum(['field_nullable','field_required']), value: z.boolean() }).strict();
   const manifest = z.array(z.object({ edit: z.enum(['preserve','reject']), experienceId: z.string().uuid(),
     previous: z.number().int().positive(), revised: z.number().int().positive(), condition: predicate, proposed: predicate,
     discovery: z.number().int().positive(), validation: z.number().int().positive(), proofDigest: z.string().regex(/^[0-9a-f]{64}$/),
     modelFirst: z.boolean() }).strict()).length(2);
   const repo = await ownedStudyPath(join(root,'sources'));
-  const reports = manifest.parse(JSON.parse(await readFile(await ownedStudyPath(join(root,'boundary-index.json')), 'utf8')));
+  const reports = manifest.parse(JSON.parse(readSmall(await ownedStudyPath(join(root,'boundary-index.json'))).toString()));
   const store = new Store(await ownedStudyPath(join(root,'experiences.sqlite')));
-  return { reports, eligible(): BoundMemory[] {
+  return { reports, eligible: (): BoundMemory[] => withStudyGit(() => {
       const rules = store.ownerInputs.snapshot(snapshot(repo).scope.repoId).rules;
       return store.experiences().flatMap(e => {
         const rule = rules.find(r => r.enabled && r.experienceId === e.id && r.experienceRevision === e.revision);
@@ -130,12 +151,16 @@ export async function openContrastiveBank(root: string, python: string) {
         if (!record || record.condition.field !== term.field || record.condition.value !== value
           || !e.recommendations.some(s => s.endsWith('Contrastive proof SHA-256 '+record.proofDigest))) return [];
         try {
-          const content = readFileSync(join(root,record.proofDigest+'.json'));
-          if (digest(content) !== record.proofDigest || digest(readFileSync(join(repo,'source_'+record.edit+'.py'))) !== JSON.parse(content.toString()).strategyDigest) return [];
+          const content = readSmall(join(root,record.proofDigest+'.json'));
+          if (digest(content) !== record.proofDigest || rule.path !== record.edit+'.schema.json'
+            || digest(readSmall(join(repo,rule.path))) !== rule.declaredFromDigest) return [];
+          const witness = proofSchema.parse(JSON.parse(content.toString()));
+          if (witness.condition.field !== term.field || witness.condition.value !== value || !validateHypothesis(witness.rows,witness.condition)
+            || contractDigest(witness.rows) !== witness.testsDigest || digest(readSmall(join(repo,'source_'+record.edit+'.py'))) !== witness.strategyDigest) return [];
         } catch { return []; }
         const service = new EvolveService(store, repo, { trusted: false, python, acceptanceDir: root, regressionPath: 'tests', timeoutMs: 15000 });
         return service.provenance(e).complete ? [{ id: e.id, revision: e.revision, verificationId: proof.id, strategy: e.strategy,
           condition: { field: term.field, value }, property }] : [];
       });
-    }, close: () => store.close() };
+    }), close: () => store.close() };
 }

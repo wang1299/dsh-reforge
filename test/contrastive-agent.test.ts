@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join, resolve } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { newStudyRoot } from '../scripts/benefit-study-preflight.js';
-import { buildContrastiveBank } from '../scripts/contrastive-bank.js';
+import { buildContrastiveBank, openContrastiveBank } from '../scripts/contrastive-bank.js';
+import { Store } from '../src/store.js';
+import { snapshot } from '../src/repository.js';
+import { withStudyGit } from '../scripts/study-git.js';
 import { runContrastiveTrial, type Rank } from '../scripts/contrastive-study.js';
 import { boundedStudyExecution } from '../scripts/study-bounded-python.js';
 import { installStudyVendor } from '../scripts/study-python-vendor.js';
@@ -32,7 +35,22 @@ test('verified SQLite revisions drive native search, owner clarification and ind
     const skip = await runContrastiveTrial(root,0,'active',execution,bank.eligible,rank,async (_,options) =>
       options.findIndex(o => o.startsWith('Reproduce') || o.startsWith('Apply edit: Read an integer setting by key. Preserve')));
     assert(skip.accepted && skip.searches === 0);
-    await writeFile(join(root,bank.reports[0]!.proofDigest+'.json'),'{}');
+    const [first, second] = bank.reports;
+    await writeFile(join(root,first!.proofDigest+'.json'),'{}');
     assert.equal(bank.eligible().length,1);
+    const changedStore = new Store(join(root,'experiences.sqlite'));
+    const repoId = withStudyGit(() => snapshot(join(root,'sources')).scope.repoId);
+    try {
+      const state = changedStore.ownerInputs.snapshot(repoId);
+      const rule = state.rules.find(r => r.experienceId === second!.experienceId)!;
+      changedStore.ownerInputs.putRule({ ...rule, contract: { schemaVersion: 1, requires: [{ field: 'field_nullable', oneOf: [true] }], excludes: [] } },
+        state.revision,rule.revision);
+    } finally { changedStore.close(); }
+    const manifest = join(root,'boundary-index.json');
+    const altered = JSON.parse(await readFile(manifest,'utf8')); altered[1].condition.value = true;
+    await writeFile(manifest, JSON.stringify(altered));
+    const reopened = await openContrastiveBank(root,python);
+    try { assert.equal(reopened.eligible().length,0, 'An old witness cannot certify the opposite rule'); }
+    finally { reopened.close(); }
   } finally { bank.close(); }
 });

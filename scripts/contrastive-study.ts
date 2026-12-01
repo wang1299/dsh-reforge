@@ -22,6 +22,11 @@ import { boundedStudyExecution, studyChildEnvironment, type StudyExecutionPort }
 import { installStudyVendor } from './study-python-vendor.js';
 
 export type Rank = (query: string, pool: BoundMemory[]) => unknown;
+export function studyOutcome(accepted: boolean, reason: string, policy: ContrastiveAdapter['stopReason']) {
+  if (accepted && reason === 'independent_acceptance') return reason;
+  if (!accepted && reason === 'incomplete_turn' && policy) return policy;
+  throw new Error('Unscored infrastructure or controller outcome: '+reason);
+}
 export async function runContrastiveTrial(root: string, index: number, arm: Arm, execution: StudyExecutionPort,
   eligible: () => BoundMemory[], rank: Rank, choose: Choose) {
   const trial = await newStudyRoot(root), project = join(trial, 'project'); await mkdir(project);
@@ -61,8 +66,8 @@ export async function runContrastiveTrial(root: string, index: number, arm: Arm,
   await runRepairLoop(agent, adapter, ctx => lookup.register(ctx), initial, { provider: 'reforge-local-choice', model: 'bounded-choice' });
   const r = agent.report();
   if (adapter.failure) throw adapter.failure;
-  assert(adapter.choices > 0 && r.reason !== 'execution_unknown', 'Trial ended without a valid decision or execution receipt');
-  return { task: item.id, arm, accepted: r.accepted, reason: r.reason, searches: lookup.searches, emptySearches: Number(lookup.searches > 0 && !lookup.delivered),
+  assert(adapter.choices > 0, 'Trial ended without a model decision');
+  return { task: item.id, arm, accepted: r.accepted, reason: studyOutcome(r.accepted,r.reason,adapter.stopReason), searches: lookup.searches, emptySearches: Number(lookup.searches > 0 && !lookup.delivered),
     clarifications: lookup.answers, provided: lookup.delivered, searchStage: adapter.searchStage, patches: adapter.patches, decisions: adapter.choices,
     tools: adapter.tools + Number(arm === 'initial') };
 }

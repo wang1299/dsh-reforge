@@ -45,6 +45,7 @@ export class LookupInteraction {
 export class ContrastiveAdapter extends LlmAdapter {
   choices = 0; tools = 0; patches = 0; searchStage: string | null = null;
   failure: unknown = null;
+  stopReason: 'model_stop' | 'decision_cap' | 'tool_cap' | 'patch_cap' | null = null;
   private revision = 0; private code = ''; private fileDigest = ''; private failed: string[] = [];
   private note = ''; private checked = false; private attempted = new Set<Edit>();
   private lastName = '';
@@ -61,11 +62,11 @@ export class ContrastiveAdapter extends LlmAdapter {
         const r: RepairReceipt = data.result;
         if (r.status === 'stopped' || r.status === 'accepted') return null;
         if (r.status === 'needs_replan') {
-          if (this.revision >= 2) return null;
+          if (this.revision >= 2) { this.stopReason = 'patch_cap'; return null; }
           if (r.cases) this.failed = r.cases.filter(c => c.status === 'failed').map(c => c.id);
           this.checked = false; return this.plan();
         }
-        if (!r.ok) return null;
+        assert(r.ok, 'Host rejected a study action: '+r.reason);
         if (this.lastName === 'repair_plan') return { name: 'repair_read', args: this.args('inspect', { path: 'target.py' }) };
         if (r.reason === 'file_read') { this.code = r.code!; this.fileDigest = r.codeDigest!; }
         if (r.reason === 'failure_reproduced') { this.checked = true; this.failed = r.cases!.filter(c => c.status === 'failed').map(c => c.id); }
@@ -79,7 +80,7 @@ export class ContrastiveAdapter extends LlmAdapter {
       }
       return this.plan();
     }
-    if (this.choices >= 8) return null;
+    if (this.choices >= 8) { this.stopReason = 'decision_cap'; return null; }
     const menu: { label: string; action: string }[] = [];
     if (!this.checked) menu.push({ label: 'Reproduce the failure with the test tool.', action: 'check' });
     else for (let i = 0; i < edits.length; i++) {
@@ -94,7 +95,7 @@ export class ContrastiveAdapter extends LlmAdapter {
     this.choices++;
     const index = await this.choose(prompt, menu.map(m => m.label));
     const chosen = menu[index]?.action; assert(chosen);
-    if (chosen === 'stop') return null;
+    if (chosen === 'stop') { this.stopReason = 'model_stop'; return null; }
     if (chosen === 'check') return { name: 'repair_check', args: this.args('reproduce') };
     if (chosen === 'search') {
       this.searchStage = this.checked ? 'after_reproduction' : 'after_read';
@@ -111,7 +112,8 @@ export class ContrastiveAdapter extends LlmAdapter {
   }
   private async *turn(options: GenerateOptions): AsyncIterable<StreamChunk> {
     // Initial lookup also consumes one action from the shared twelve-tool allowance.
-    const action = this.tools + (this.arm === 'initial' ? 1 : 0) >= 12 ? null : await this.action(options);
+    if (this.tools + (this.arm === 'initial' ? 1 : 0) >= 12) this.stopReason = 'tool_cap';
+    const action = this.stopReason ? null : await this.action(options);
     if (!action) {
       yield { type: 'block-start', index: 0, blockType: 'text' };
       yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Study turn ended.' } };

@@ -3,6 +3,7 @@ import concurrent.futures
 import hashlib
 from pathlib import Path
 import shutil
+import stat
 import tempfile
 import time
 import urllib.request
@@ -21,7 +22,29 @@ SIZE = 988097824
 CHUNK = 16 << 20
 
 
+def checked_path(path, limit=None, *, directory=False, create=False):
+    base = Path(__file__).resolve().parent.parent
+    parts = path.relative_to(base).parts
+    if not parts or parts[0] != ".probe-work":
+        raise ValueError("Expected ignored study directory")
+    current = base
+    for index, name in enumerate(parts):
+        current = current / name
+        want_dir = index < len(parts) - 1 or directory
+        if create and want_dir:
+            current.mkdir(exist_ok=True)
+        info = current.lstat()
+        if current.resolve(strict=True) != current or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Linked model path")
+        if want_dir and not stat.S_ISDIR(info.st_mode):
+            raise ValueError("Expected model directory")
+        if not want_dir and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit):
+            raise ValueError("Invalid model file")
+    return path
+
+
 def checksum(path):
+    checked_path(path, SIZE if path.name == "model.safetensors" else 8 << 20)
     sha = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(4 << 20), b""):
@@ -33,7 +56,7 @@ def part(offset, temp):
     end = min(SIZE, offset + CHUNK) - 1
     path = temp / str(offset)
     previous = ROOT / "model.safetensors"
-    if previous.is_file() and previous.stat().st_size > end:
+    if previous.is_file() and checked_path(previous, SIZE).stat().st_size > end:
         with previous.open("rb") as source:
             source.seek(offset)
             data = source.read(end - offset + 1)
@@ -60,7 +83,7 @@ def part(offset, temp):
 
 def main():
     dest = ROOT / MODEL_REV
-    dest.mkdir(parents=True, exist_ok=True)
+    checked_path(dest, directory=True, create=True)
     with tempfile.TemporaryDirectory(dir=dest) as working:
         temp = Path(working)
         for name, expected in FILES.items():
@@ -81,6 +104,7 @@ def main():
                             shutil.copyfileobj(source, stream)
             if checksum(output) != expected:
                 raise ValueError("Unexpected digest for " + name)
+            checked_path(dest, directory=True)
             output.replace(dest / name)
             print("Verified", name, flush=True)
 

@@ -3,11 +3,19 @@ import { test } from 'node:test';
 import { LookupInteraction } from '../scripts/contrastive-agent.js';
 import { decideMemory, hypotheses, validateHypothesis, type BoundMemory, type Observation } from '../scripts/contrastive-memory.js';
 import { implementation, strategies } from '../scripts/contrastive-fixtures.js';
+import { studyOutcome } from '../scripts/contrastive-study.js';
 
 const pool: BoundMemory[] = [true,false].map(value => ({ id: String(value), revision: 4, verificationId: 'source-proof',
   strategy: strategies[value ? 'preserve':'reject'], property: 'timeout', condition: { field: 'field_nullable', value } }));
 const scores = [{ id: 'false', cross: 8, dense: .8 }, { id: 'true', cross: 2, dense: .7 }];
 const gate = { minimum: 0, margin: 2 };
+test('infrastructure and invalid baselines never count as observed model failures', () => {
+  for (const r of ['acceptance_unknown','execution_unknown','failure_not_reproduced','file_drift','cancelled'])
+    assert.throws(() => studyOutcome(false,r,'tool_cap'));
+  assert.throws(() => studyOutcome(false,'incomplete_turn',null));
+  assert.equal(studyOutcome(false,'incomplete_turn','model_stop'),'model_stop');
+  assert.equal(studyOutcome(true,'independent_acceptance',null),'independent_acceptance');
+});
 test('a large score gap still requires a specific question; a host answer can choose the lower-ranked strategy', () => {
   for (const candidates of [pool,[...pool].reverse()]) {
     const missing = decideMemory(scores, candidates, {}, gate);
