@@ -44,4 +44,4 @@ for line in sys.stdin.buffer:
         if not torch.isfinite(logits).all():
             raise ValueError("Invalid model scores")
         choice = int(logits.argmax().item())
-    print(json.dumps({"choice": choice, "inputTokens": length}), flush=True)
+    print(json.dumps({"choice": choice, "inputTokens": length, "logits": logits.float().tolist()}), flush=True)

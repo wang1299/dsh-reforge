@@ -12,8 +12,15 @@ import type { decideMemory } from './contrastive-memory.js';
 export type Arm = 'none' | 'initial' | 'active';
 export type Decision = ReturnType<typeof decideMemory>;
 type Action = { name: string; args: Record<string, unknown> };
+export const searchOption = 'Look up source-verified experience using the reproduced symptoms.';
+export const directOption = 'Continue repairing directly from the available evidence.';
+export function routingPrompt(goal: string, code: string, failures: string[]) {
+  return goal+'\nSource function:\n'+code+'\nVerified failing tests: '+failures.join(', ')+
+    '\nDecide whether the available evidence is sufficient to choose how the setting handles null.';
+}
 export class LookupInteraction {
   searches = 0; answers = 0; delivered = false; pending: Decision['question'] = null;
+  lookupReason: string | null = null;
   private query = '';
   constructor(private readonly arm: Arm, private readonly retrieve: (query: string, clarify: boolean) => Decision,
     private readonly currentQuery: () => string) {}
@@ -24,7 +31,8 @@ export class LookupInteraction {
   lookup() {
     if (this.arm === 'none' || this.searches) return { reason: 'unavailable', question: null, strategy: null };
     this.searches++; this.query = this.currentQuery();
-    return this.deliver(this.retrieve(this.query, false));
+    const result = this.retrieve(this.query, false); this.lookupReason = result.reason;
+    return this.deliver(result);
   }
   clarify() {
     if (!this.pending || this.answers) return { reason: 'unavailable', question: null, strategy: null };
@@ -44,6 +52,7 @@ export class LookupInteraction {
 /** Host expands plan steps and bounded edits. Only the local model selects each optional action. */
 export class ContrastiveAdapter extends LlmAdapter {
   choices = 0; tools = 0; patches = 0; searchStage: string | null = null;
+  clarifiedBeforePatch = false;
   failure: unknown = null;
   stopReason: 'model_stop' | 'decision_cap' | 'tool_cap' | 'patch_cap' | null = null;
   private revision = 0; private code = ''; private fileDigest = ''; private failed: string[] = [];
@@ -51,7 +60,8 @@ export class ContrastiveAdapter extends LlmAdapter {
   private lastName = '';
   private routed = false;
   constructor(private readonly choose: Choose, private readonly arm: Arm, private readonly goal: string,
-    private readonly key: string, private readonly rotation: number, private readonly lookup: LookupInteraction, private readonly postcheck = false) { super(); }
+    private readonly key: string, private readonly rotation: number, private readonly lookup: LookupInteraction,
+    private readonly postcheck = false, private readonly chooseRoute: Choose = choose) { super(); }
   override providerRetryPolicy() { return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'local constrained decoder'); }
   private atToolCap() {
     if (this.tools + Number(this.arm === 'initial') < 12) return false;
@@ -67,6 +77,7 @@ export class ContrastiveAdapter extends LlmAdapter {
         assert(typeof data.reason === 'string' && data.reason !== 'cancelled' &&
           (data.strategy === null || typeof data.strategy === 'string') && (data.question === null || typeof data.question === 'string'));
         this.note = block.text;
+        if (this.lastName === 'clarify_experience' && data.strategy && this.patches === 0) this.clarifiedBeforePatch = true;
         if (this.atToolCap()) return null;
       }
       else {
@@ -97,13 +108,10 @@ export class ContrastiveAdapter extends LlmAdapter {
     if (this.postcheck && !this.checked) return { name: 'repair_check', args: this.args('reproduce') };
     if (this.postcheck && this.arm === 'active' && !this.routed) {
       this.routed = true; this.choices++;
-      const search = 'Look up source-verified experience using the reproduced symptoms.';
-      const direct = 'Continue repairing directly from the available evidence.';
-      const options = this.rotation < 2 ? [search,direct] : [direct,search];
-      const index = await this.choose(this.goal+'\nSource function:\n'+this.code+'\nVerified failing tests: '+this.failed.join(', ')+
-        '\nDecide whether the available evidence is sufficient to choose how the setting handles null.',options);
+      const options = this.rotation < 2 ? [searchOption,directOption] : [directOption,searchOption];
+      const index = await this.chooseRoute(routingPrompt(this.goal,this.code,this.failed),options);
       assert(options[index]);
-      if (options[index] === search) {
+      if (options[index] === searchOption) {
         this.searchStage = 'after_reproduction';
         return { name: 'search_experience', args: {} };
       }

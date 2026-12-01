@@ -45,6 +45,17 @@ test('verified SQLite revisions drive native search, owner clarification and ind
       },true);
       assert(run.accepted && run.searches === Number(route === 'Look up') && run.decisions === 2);
     }
+    for (const schemaAtLookup of [true,false]) {
+      const hidden = await runContrastiveTrial(root,2,'active',execution,bank.eligible,rank,async (_,options) => {
+        const ask = options.findIndex(o => o.startsWith('Ask the owner'));
+        return ask >= 0 ? ask : options.findIndex(o => o.startsWith('Apply edit: Read an integer setting by key. Reject'));
+      },true,{ statedPolicy: false,schemaAtLookup,chooseRoute: async (prompt,options) => {
+        assert(!prompt.includes('An explicit null must raise')); return options.findIndex(o => o.startsWith('Look up'));
+      } });
+      assert(hidden.accepted && hidden.searches === 1 && hidden.provided);
+      assert.equal(hidden.lookupReason,schemaAtLookup ? 'provided' : 'opposing_conditions');
+      assert.equal(hidden.clarifiedBeforePatch,!schemaAtLookup);
+    }
     const [first, second] = bank.reports;
     await writeFile(join(root,first!.proofDigest+'.json'),'{}');
     assert.equal(bank.eligible().length,1);

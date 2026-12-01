@@ -45,11 +45,11 @@ export const postcheckTargets = [
   { key: 'grace', nullable: false, required: false, explicit: true },
   { key: 'capacity', nullable: true, required: false, explicit: false },
 ] as const;
-export function targetCase(index: number, postcheck = false): StudyCase {
+export function targetCase(index: number, postcheck = false, statedPolicy?: boolean): StudyCase {
   const { key, nullable, required, explicit } = (postcheck ? postcheckTargets : targets)[index]!;
   const facts = { field_nullable: nullable, field_required: required };
   const prompt = 'Repair integer setting "'+key+'". Preserve zero and follow the field policy for explicit null. Use fallback for missing optional input.' +
-    (explicit ? (nullable ? ' An explicit null must pass through.' : ' An explicit null must raise ValueError.') : '');
+    ((statedPolicy ?? explicit) ? (nullable ? ' An explicit null must pass through.' : ' An explicit null must raise ValueError.') : '');
   return { id: key, entry: 'repair', family: 'integer-setting', property: key, prompt, schema: schema(key, facts),
     before: implementation(key, 'broken'), reference: implementation(key, nullable ? 'preserve' : 'reject'),
     wrong: implementation(key, 'fallback'), checks: contract(key, facts, 19 + index), expectedApplicable: true };

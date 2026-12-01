@@ -22,16 +22,23 @@ import { boundedStudyExecution, studyChildEnvironment, type StudyExecutionPort }
 import { installStudyVendor } from './study-python-vendor.js';
 
 export type Rank = (query: string, pool: BoundMemory[]) => unknown;
+export function localRanker(python: string, root: string): Rank {
+  return (query,pool) => JSON.parse(execFileSync(python, ['-I','-B',
+    fileURLToPath(new URL('../../scripts/candidate-memory-score.py', import.meta.url)), 'rank'], {
+    input: JSON.stringify({ query, candidates: pool.map(m => ({ id: m.id, text: m.strategy })) }), encoding: 'utf8',
+    env: studyChildEnvironment(root), stdio: ['pipe','pipe','pipe'], timeout: 30000, maxBuffer: 8192, windowsHide: true })).rows;
+}
 export function studyOutcome(accepted: boolean, reason: string, policy: ContrastiveAdapter['stopReason']) {
   if (accepted && reason === 'independent_acceptance') return reason;
   if (!accepted && reason === 'incomplete_turn' && policy) return policy;
   throw new Error('Unscored infrastructure or controller outcome: '+reason);
 }
 export async function runContrastiveTrial(root: string, index: number, arm: Arm, execution: StudyExecutionPort,
-  eligible: () => BoundMemory[], rank: Rank, choose: Choose, postcheck = false) {
+  eligible: () => BoundMemory[], rank: Rank, choose: Choose, postcheck = false,
+  variant?: { statedPolicy: boolean; schemaAtLookup: boolean; chooseRoute: Choose }) {
   const trial = await newStudyRoot(root), project = join(trial, 'project'); await mkdir(project);
   await writeFile(join(project, 'contract.py'), studyProjectSentinel);
-  const item = targetCase(index,postcheck); const task = (postcheck ? postcheckTargets : targets)[index]!;
+  const item = targetCase(index,postcheck,variant?.statedPolicy); const task = (postcheck ? postcheckTargets : targets)[index]!;
   const path = 'input.schema.json';
   const bytes = JSON.stringify({ $schema: 'http://json-schema.org/draft-07/schema#', ...item.schema });
   await writeFile(join(project, path), bytes);
@@ -53,7 +60,7 @@ export async function runContrastiveTrial(root: string, index: number, arm: Arm,
     if (clarify && identity !== pinnedPool) return { memory: null, question: null, reason: 'memory_changed' };
     pinnedPool = identity;
     const facts: Partial<Facts> = {};
-    if (clarify || task.explicit) {
+    if (clarify || (variant?.schemaAtLookup ?? task.explicit)) {
       const actual = projectSchemaFacts({ ...binding, property: item.property, path, sha256: digest(bytes) }, binding, projectFilePort(project, binding));
       if (actual.state !== 'confirmed') return { memory: null, question: null, reason: 'unconfirmed_schema' };
       for (const f of actual.observations) if (f.field !== 'field_type' && typeof f.value === 'boolean') facts[f.field] = f.value;
@@ -61,7 +68,7 @@ export async function runContrastiveTrial(root: string, index: number, arm: Arm,
     return pool.length ? decideMemory(rank(query, pool), pool, facts, gate) : { memory: null, question: null, reason: 'no_verified_memory' };
   }, () => item.prompt+' '+symptoms.join(' ').replaceAll('_',' '));
   const initial = arm === 'initial' ? JSON.stringify(lookup.lookup()) : undefined;
-  const adapter = new ContrastiveAdapter(choose, arm, item.prompt, item.property, index, lookup,postcheck);
+  const adapter = new ContrastiveAdapter(choose, arm, item.prompt, item.property, index, lookup,postcheck,variant?.chooseRoute);
   const agent = new RepairAgent(item.prompt, workspace);
   await runRepairLoop(agent, adapter, ctx => lookup.register(ctx), initial, { provider: 'reforge-local-choice', model: 'bounded-choice' });
   const r = agent.report();
@@ -69,7 +76,8 @@ export async function runContrastiveTrial(root: string, index: number, arm: Arm,
   assert(adapter.choices > 0, 'Trial ended without a model decision');
   return { task: item.id, arm, accepted: r.accepted, reason: studyOutcome(r.accepted,r.reason,adapter.stopReason), searches: lookup.searches, emptySearches: Number(lookup.searches > 0 && !lookup.delivered),
     clarifications: lookup.answers, provided: lookup.delivered, searchStage: adapter.searchStage, patches: adapter.patches, decisions: adapter.choices,
-    tools: adapter.tools + Number(arm === 'initial') };
+    tools: adapter.tools + Number(arm === 'initial'), ...(variant ? { lookupReason: lookup.lookupReason,
+      clarifiedBeforePatch: adapter.clarifiedBeforePatch, codeDigest: workspace.initialDigest, contractDigest: workspace.contractDigest } : {}) };
 }
 
 async function askOwner(eligible: () => BoundMemory[], rank: Rank) {
@@ -100,10 +108,7 @@ export async function contrastiveStudy(mode: 'contracts' | 'clarify' | 'model' |
       : await buildContrastiveBank(root, python, execution!, model?.choose);
     try {
       assert.equal(bank.eligible().length, 2);
-      const rank: Rank = (query, pool) => JSON.parse(execFileSync(python, ['-I','-B',
-        fileURLToPath(new URL('../../scripts/candidate-memory-score.py', import.meta.url)), 'rank'], {
-        input: JSON.stringify({ query, candidates: pool.map(m => ({ id: m.id, text: m.strategy })) }), encoding: 'utf8',
-        env: studyChildEnvironment(root), stdio: ['pipe','pipe','pipe'], timeout: 30000, maxBuffer: 8192, windowsHide: true })).rows;
+      const rank = localRanker(python,root);
       const trials: (Awaited<ReturnType<typeof runContrastiveTrial>> & { inputTokens: number })[] = [];
       if (model) for (const [index] of (postcheck ? postcheckTargets : targets).entries()) for (const arm of ['none','initial','active'] as const) {
         const start = model.tokens.length;

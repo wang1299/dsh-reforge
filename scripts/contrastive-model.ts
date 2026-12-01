@@ -20,15 +20,20 @@ export async function openChoiceModel(python: string, temp: string) {
   try {
     const ready = await next(180000); assert(ready.ready === true);
     const tokens: number[] = [];
-    return { device: String(ready.device), weights: String(ready.weights), tokens,
-      async choose(prompt: string, options: string[]) {
-        assert(Buffer.byteLength(prompt) < 8192 && options.length && options.length <= 8);
-        worker.stdin.write(JSON.stringify({ prompt, options })+'\n');
-        const result = await next(30000);
-        assert(Number.isInteger(result.choice) && result.choice >= 0 && result.choice < options.length
-          && Number.isInteger(result.inputTokens) && result.inputTokens > 0 && result.inputTokens <= 1024);
-        tokens.push(result.inputTokens); return result.choice as number;
-      },
+    async function score(prompt: string, options: string[]) {
+      assert(Buffer.byteLength(prompt) < 8192 && options.length && options.length <= 8);
+      worker.stdin.write(JSON.stringify({ prompt, options })+'\n');
+      const result = await next(30000);
+      assert(Number.isInteger(result.choice) && result.choice >= 0 && result.choice < options.length
+        && Number.isInteger(result.inputTokens) && result.inputTokens > 0 && result.inputTokens <= 1024);
+      const logits: number[] = result.logits;
+      assert(Array.isArray(logits) && logits.length === options.length && logits.every(Number.isFinite)
+        && logits.indexOf(Math.max(...logits)) === result.choice, 'Invalid constrained model scores');
+      tokens.push(result.inputTokens);
+      return { choice: result.choice as number, logits, inputTokens: result.inputTokens as number };
+    }
+    return { device: String(ready.device), weights: String(ready.weights), tokens, score,
+      async choose(prompt: string, options: string[]) { return (await score(prompt,options)).choice; },
       close() { worker.stdin.end(); worker.kill(); } };
   } catch (error) { worker.kill(); throw error; }
 }
