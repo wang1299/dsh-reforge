@@ -52,15 +52,27 @@ export class ContrastiveAdapter extends LlmAdapter {
   constructor(private readonly choose: Choose, private readonly arm: Arm, private readonly goal: string,
     private readonly key: string, private readonly rotation: number, private readonly lookup: LookupInteraction) { super(); }
   override providerRetryPolicy() { return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'local constrained decoder'); }
+  private atToolCap() {
+    if (this.tools + Number(this.arm === 'initial') < 12) return false;
+    this.stopReason = 'tool_cap'; return true;
+  }
   private async action(options: GenerateOptions): Promise<Action | null> {
     const last = options.messages.findLast(m => m.role === 'tool');
+    assert(!this.tools || last, 'Last native tool receipt missing');
     if (last?.role === 'tool') {
       const block = last.content[0]; assert(!last.isError && block?.type === 'text', 'Unknown native tool result');
       const data = JSON.parse(block.text);
-      if (this.lastName === 'search_experience' || this.lastName === 'clarify_experience') this.note = block.text;
+      if (this.lastName === 'search_experience' || this.lastName === 'clarify_experience') {
+        assert(typeof data.reason === 'string' && data.reason !== 'cancelled' &&
+          (data.strategy === null || typeof data.strategy === 'string') && (data.question === null || typeof data.question === 'string'));
+        this.note = block.text;
+        if (this.atToolCap()) return null;
+      }
       else {
         const r: RepairReceipt = data.result;
         if (r.status === 'stopped' || r.status === 'accepted') return null;
+        assert(typeof r.reason === 'string' && (r.ok === true || r.status === 'needs_replan'), 'Invalid repair receipt');
+        if (this.atToolCap()) return null;
         if (r.status === 'needs_replan') {
           if (this.revision >= 2) { this.stopReason = 'patch_cap'; return null; }
           if (r.cases) this.failed = r.cases.filter(c => c.status === 'failed').map(c => c.id);
@@ -112,8 +124,7 @@ export class ContrastiveAdapter extends LlmAdapter {
   }
   private async *turn(options: GenerateOptions): AsyncIterable<StreamChunk> {
     // Initial lookup also consumes one action from the shared twelve-tool allowance.
-    if (this.tools + (this.arm === 'initial' ? 1 : 0) >= 12) this.stopReason = 'tool_cap';
-    const action = this.stopReason ? null : await this.action(options);
+    const action = await this.action(options);
     if (!action) {
       yield { type: 'block-start', index: 0, blockType: 'text' };
       yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Study turn ended.' } };

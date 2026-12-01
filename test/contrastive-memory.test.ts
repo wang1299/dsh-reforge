@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LookupInteraction } from '../scripts/contrastive-agent.js';
+import { ContrastiveAdapter, LookupInteraction } from '../scripts/contrastive-agent.js';
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
 import { decideMemory, hypotheses, validateHypothesis, type BoundMemory, type Observation } from '../scripts/contrastive-memory.js';
 import { implementation, strategies } from '../scripts/contrastive-fixtures.js';
 import { studyOutcome } from '../scripts/contrastive-study.js';
@@ -9,6 +10,14 @@ const pool: BoundMemory[] = [true,false].map(value => ({ id: String(value), revi
   strategy: strategies[value ? 'preserve':'reject'], property: 'timeout', condition: { field: 'field_nullable', value } }));
 const scores = [{ id: 'false', cross: 8, dense: .8 }, { id: 'true', cross: 2, dense: .7 }];
 const gate = { minimum: 0, margin: 2 };
+test('the final tool receipt is checked even when the twelfth action exhausts the budget', async () => {
+  const lookup = new LookupInteraction('none', () => { throw new Error('unused'); }, () => '');
+  const adapter = new ContrastiveAdapter(async () => 0,'none','synthetic','quota',0,lookup);
+  adapter.tools = 12;
+  const failed = { messages: [{role: 'tool', isError: true, content: [{ type:'text', text:'{}' }]}] } as unknown as GenerateOptions;
+  await assert.rejects(adapter.stream(failed)[Symbol.asyncIterator]().next(),/Unknown native tool result/);
+  assert(adapter.failure); assert.equal(adapter.stopReason,null);
+});
 test('infrastructure and invalid baselines never count as observed model failures', () => {
   for (const r of ['acceptance_unknown','execution_unknown','failure_not_reproduced','file_drift','cancelled'])
     assert.throws(() => studyOutcome(false,r,'tool_cap'));
