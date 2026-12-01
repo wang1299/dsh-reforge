@@ -5,7 +5,7 @@ export type Facts = Record<Field, boolean>;
 export type Predicate = { field: Field; value: boolean };
 export const factors: Field[] = ['field_nullable', 'field_required'];
 export const questions: Record<Field, string> = {
-  field_nullable: 'May an explicitly null value pass through, or must the field reject null?',
+  field_nullable: 'May an explicitly null value pass through unchanged? Yes preserves null; no requires rejecting it.',
   field_required: 'Does the input schema require this field to be present?',
 };
 export const edits = ['preserve', 'reject', 'fallback'] as const;
@@ -18,7 +18,7 @@ export const strategies = {
 export function implementation(key: string, edit: Edit | 'broken') {
   const lookup = '    value = options.get("' + key + '", fallback)\n';
   const body = { preserve: '    return value', reject: '    if value is None:\n        raise ValueError("null")\n    return value',
-    fallback: '    return fallback if value is None else value', broken: '    return value or fallback' };
+    fallback: '    if value is None:\n        return fallback\n    return value', broken: '    return value or fallback' };
   return 'def repair(options, fallback):\n' + lookup + body[edit] + '\n';
 }
 // Presence validation occurs upstream. Requiredness varies independently of null handling.

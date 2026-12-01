@@ -1,5 +1,7 @@
 # DSH-Reforge 产品需求 v0.2
 
+源码实验支持从成功和失败的 pytest 记录中提出适用条件，交叉复验后写入新的经验版本。遇到两条相反策略时可以询问具体条件。受限修复 Agent 使用本地指令模型选择检索时机与修补动作。[运行案例与对照设计](evaluation/contrastive-memory.md)
+
 源码研究支持在同一组三条候选上比较向量排序与联合编码重排，并在脚本修复 Agent 复现失败后调用只读经验搜索工具。[实验方法与复跑](evaluation/candidate-memory-v1.md)
 
 源码研究支持在相同任务、脚本策略和独立验收下，配对检查具体语法诊断是否进入 Agent 的第二轮请求，以及修复是否通过。公开对照涵盖改写成功、业务逻辑仍错、未识别的写法和首轮通过。[复跑说明与结果](evaluation/admission-feedback-comparison.md)

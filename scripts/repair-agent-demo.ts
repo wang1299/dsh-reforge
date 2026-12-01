@@ -126,14 +126,15 @@ export async function repairDemo(scenario: Scenario = 'happy') {
   } finally { bank.store.close(); }
 }
 
-export async function runRepairLoop(runner: RepairAgent, adapter: RepairScript, register?: (ctx: Context) => void, initialReference?: string) {
+export async function runRepairLoop(runner: RepairAgent, adapter: LlmAdapter, register?: (ctx: Context) => void, initialReference?: string,
+  identity = { provider, model: 'scripted' }) {
   const ctx = new Context();
   try {
     for (const plugin of [SessionStore, SessionProjectionRegistry, AgentRegistry, LlmRuntime]) await ctx.plugin(plugin).await();
     await ctx.plugin(SystemPrompt, {}).await(); await ctx.plugin(ToolRuntime, { mode: 'native' }).await();
-    bindRepairTools(ctx, runner); register?.(ctx); ctx.llm.registerAdapter([provider], adapter);
+    bindRepairTools(ctx, runner); register?.(ctx); ctx.llm.registerAdapter([identity.provider], adapter);
     await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 }).await();
-    const handle = await ctx.agents.create({ sessionId: SessionId('repair-example-' + randomUUID()), meta: {}, agentOptions: { provider, model: 'scripted', maxTokens: 2048 } });
+    const handle = await ctx.agents.create({ sessionId: SessionId('repair-example-' + randomUUID()), meta: {}, agentOptions: { ...identity, maxTokens: 2048 } });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const content = [{ type: 'text' as const, text: runner.context().text }];

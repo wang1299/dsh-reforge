@@ -130,6 +130,7 @@
     "agent:demo": "tsc && node dist/scripts/repair-agent-demo.js",
     "memory:candidates": "tsc && node dist/scripts/candidate-memory-evaluate.js",
     "agent:active-memory": "tsc && node dist/scripts/active-memory-demo.js",
+    "agent:contrastive": "tsc && node dist/scripts/contrastive-study.js",
     "memory:demo": "tsc && node dist/scripts/memory-review-demo.js",
     "example:repair-agent": "node dist/scripts/repair-agent-demo.js",
     "example:semantic-memory": "node examples/semantic-memory/replay.mjs"
