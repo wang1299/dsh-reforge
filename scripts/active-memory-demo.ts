@@ -83,7 +83,8 @@ export async function activeMemoryDemo() {
         if (!eligible.length) return { reason: 'no_eligible_memory', memory: null };
         const candidates = eligible.map(e => ({ id: e.id, text: e.title + '\n' + e.strategy }));
         const response = execFileSync(python, ['-I', '-B', fileURLToPath(new URL('../../scripts/candidate-memory-score.py', import.meta.url)), 'rank'], {
-          input: JSON.stringify({ query, candidates }), encoding: 'utf8', stdio: ['pipe','pipe','pipe'], timeout: 30000, maxBuffer: 8192, windowsHide: true });
+          input: JSON.stringify({ query, candidates }), env: studyChildEnvironment(trial), encoding: 'utf8',
+          stdio: ['pipe','pipe','pipe'], timeout: 30000, maxBuffer: 8192, windowsHide: true });
         const decision = selectCandidate(JSON.parse(response).rows, candidates.map(c => c.id), 'cross', gate);
         const match = eligible.find(e => e.id === decision.id);
         return { reason: decision.reason, memory: match ? { id: match.id, revision: match.revision, verificationId: match.verificationId!, strategy: match.strategy } : null };
