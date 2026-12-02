@@ -1,5 +1,7 @@
 # DSH-Reforge 产品需求 v0.2
 
+源码版支持在普通 DSH 修复对话中推迟经验检索。Agent 调用工具后，由宿主复现缺陷并查找适用于当前代码的带来源参考。[配置](installation.md) · [库存修复演示](../examples/post-failure/README.md) · [ADR073](decisions/073-post-failure-lookup.md)
+
 源码实验可复现同一任务上的工具菜单位置偏差，比较单次评分和双顺序评分，并分别记录检索、澄清和独立修复验收。[配对实验](evaluation/routing-order.md)
 
 源码实验支持从成功和失败的 pytest 记录中提出适用条件，交叉复验后写入新的经验版本。遇到两条相反策略时可以询问具体条件。受限修复 Agent 使用本地指令模型选择检索时机与修补动作。[运行案例与对照设计](evaluation/contrastive-memory.md)

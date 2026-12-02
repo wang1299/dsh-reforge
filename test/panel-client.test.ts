@@ -171,6 +171,28 @@ function decisionFixture() {
   const selected = () => rows().find(e => e.getAttribute('aria-pressed') === 'true')!;
   return { ...b, data, attempt, rows, selected };
 }
+test('active lookup shows the actual route, fallback and reproduction outcome without inventing search measurements', async () => {
+  const b = decisionFixture();
+  const attempt = b.data.attempts[0]!;
+  Object.assign(attempt, { candidatesConsidered: 0, eligibleCount: 0, candidates: [], cache: 'not_searched' });
+  attempt.activeLookup = { route: 'none', reason: 'tests_passed' };
+  await b.run('refresh()'); await b.run("showView('uses')");
+  const text = () => b.get('retrieval-history').textContent;
+  assert.match(text(), /独立测试已通过/);
+  assert.match(text(), /未进入经验检索/);
+  assert.doesNotMatch(text(), /本仓库没有可检查的经验|索引状态待核对|BM25 索引查找|本仓库检查/);
+  attempt.activeLookup = { route: 'neural', reason: 'ambiguous' };
+  await b.run('refresh()');
+  assert.match(text(), /Cross-Encoder 重排/);
+  assert.match(text(), /前两条经验分数接近/);
+  assert.doesNotMatch(text(), /BM25 索引查找|索引状态待核对/);
+  attempt.activeLookup = { route: 'bm25_fallback', reason: 'no_eligible_match', fallbackReason: 'timeout' };
+  attempt.cache = 'empty';
+  await b.run('refresh()');
+  assert.match(text(), /回退到 BM25 文本检索（本地推理超时）/);
+  assert.match(text(), /BM25 索引查找/);
+  assert.equal(b.posts.length, 0);
+});
 test('decision inspector filters locally and preserves a chosen older attempt through polling', async () => {
   const b = decisionFixture(); await b.run('refresh()'); await b.run("showView('uses')");
   assert.equal(b.rows().length, 2); assert.match(b.selected().textContent, /库存异常/);

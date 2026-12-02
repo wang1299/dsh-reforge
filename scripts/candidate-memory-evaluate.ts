@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { digest } from '../src/domain.js';
-import { orderCandidates, selectCandidate, shortlist, type Gate, type Method } from './candidate-memory-ranking.js';
+import { orderCandidates, selectCandidate, shortlist, type Gate, type Method } from '../src/candidate-memory-ranking.js';
 
 const corpusPath = new URL('../../test/fixtures/candidate-memory-v1.json', import.meta.url);
 const scoresPath = new URL('../../test/fixtures/candidate-memory-v1-scores.json', import.meta.url);

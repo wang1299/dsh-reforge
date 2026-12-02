@@ -7,7 +7,7 @@ import type { ContextDecision } from './agent-context.js';
 export const retrievalRuntimePolicy = { version: 1, maxDocuments: 10000, maxTextBytes: 2 * 1024 * 1024,
   maxAttempts: 8, maxCandidates: 5, maxTerms: 6, maxTermLength: 32, maxProjectionBytes: 24 * 1024 } as const;
 export interface RuntimeDocument extends TextDocument { revision: number; verificationId: string | null }
-export type CacheResult = 'cold' | 'hit' | 'rebuilt' | 'empty' | 'capacity_bypass' | 'legacy';
+export type CacheResult = 'cold' | 'hit' | 'rebuilt' | 'empty' | 'capacity_bypass' | 'legacy' | 'not_searched';
 export interface SearchResult {
   matches: TextMatch[]; cache: CacheResult; generation: number;
   lookupMs: number; buildMs: number | null; queryMs: number;
@@ -15,7 +15,7 @@ export interface SearchResult {
 export type CandidateReason = 'source_task' | 'candidate' | 'disabled' | 'missing_or_invalid_source_evidence'
   | 'incomplete_fact_sources' | 'missing_code_condition' | 'different_repository' | 'dependencies_changed'
   | 'code_condition_changed' | 'owner_irrelevant_context' | 'insufficient_anchors' | 'no_title_anchor' | 'low_bm25'
-  | 'lower_rank' | 'original_text' | 'owner_accepted_context'
+  | 'lower_rank' | 'original_text' | 'owner_accepted_context' | 'neural_rerank'
   | 'owner_configuration_unavailable' | 'owner_rule_missing' | 'owner_rule_stale' | 'owner_context_missing'
   | 'owner_source_changed' | 'owner_target_mismatch' | 'owner_goal_mismatch' | 'owner_conditions_unconfirmed'
   | 'context_budget_exceeded' | 'context_invalid_source';
@@ -31,6 +31,7 @@ export interface RetrievalAttempt {
   candidates: CandidateExplanation[]; cache: CacheResult; generation: number;
   scopeChecks?: { snapshotPasses: number; conditionPathsChecked: number | null; lifetime: 'request' | 'per-experience' };
   context?: ContextDecision;
+  activeLookup?: { route: 'none' | 'neural' | 'bm25' | 'bm25_fallback'; reason: string; fallbackReason?: string };
   timings: { qualificationMs: number; lookupMs: number; buildMs: number | null; queryMs: number; selectionMs: number; totalMs: number };
 }
 export interface RetrievalStatus {

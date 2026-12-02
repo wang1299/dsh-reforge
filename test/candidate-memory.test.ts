@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectCandidate } from '../scripts/candidate-memory-ranking.js';
+import { localCrossGate, selectCandidate } from '../src/candidate-memory-ranking.js';
 import { candidateMemoryEvaluation } from '../scripts/candidate-memory-evaluate.js';
 
 const rows = [{ id: 'a', dense: .9, cross: 3 }, { id: 'b', dense: .7, cross: 6 }];
@@ -22,6 +22,7 @@ test('ties, weak scores and insufficient separation abstain; a sufficient exact 
 });
 test('public CPU score replay preserves matched coverage, rank flips, denominators and abstentions', () => {
   const result = candidateMemoryEvaluation();
+  assert.deepEqual(result.cross.gate, localCrossGate);
   assert.equal(result.positiveQueries, 12);
   assert.equal(result.retrievedInThree, 12);
   assert.deepEqual([result.gained,result.lost], [3,3]);

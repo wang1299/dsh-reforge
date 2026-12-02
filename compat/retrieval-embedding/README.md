@@ -1,6 +1,45 @@
-# Optional local multilingual retrieval experiment
+# Optional local multilingual retrieval
 
-This is an **offline synthetic-data prototype**, separate from default DSH selection. It does not open a Store, read private experience, train a model, contact a model API, or change SQLite/budgets/grants. Source verification and downstream task benefit are separate claims. Design and preregistered calibration: [ADR050](../../docs/decisions/050-offline-multilingual-hybrid.md).
+## 普通 DSH 对话里的本地重排
+
+在包含 ADR073 的源码或对应安装包中，启用 `activeLookup.mode = "after-failure"` 后可以另外配置本地重排。宿主先验证任务已经复现失败、经验来源和当前代码适用条件。评分器只接收这次查询及合格候选的标题和策略。多语言 MiniLM 在最多 12 条经验中召回前三条，Cross-Encoder 对这些候选逐一评分。两款模型均通过单线程 ONNX Runtime 在 CPU 上执行。这组量化权重适用于 x86-64 AVX2。
+
+1. 在所有者控制的目录建立独立 Python 3.10 环境。从包或仓库根目录运行下列 Windows 命令，把 `$rankHome` 换成新建环境的目标路径。Windows 锁文件包含二进制 wheel 摘要。其他支持这些模型的系统可使用相邻的 `requirements.txt` 安装固定版本。
+
+   ```powershell
+   $rankHome = 'C:\DSH\reforge-ranker'
+   py -3.10 -m venv (Join-Path $rankHome 'venv')
+   $rankPython = Join-Path $rankHome 'venv\Scripts\python.exe'
+   & $rankPython -m pip install --only-binary=:all: --require-hashes -r compat/retrieval-embedding/requirements-win-py310.lock
+   ```
+
+2. 从以下固定版本下载四个文件，按表中的相对路径保存到 `$rankHome\models`。两个 `onnx` 文件名相同，模型目录各自独立。全部文件合计约 263 MB，工作进程在推理前校验用于加载的实际字节。
+
+   | 来源 | 上游文件 | 保存位置 |
+   |---|---|---|
+   | [MiniLM 固定版本](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42) | `onnx/model_quint8_avx2.onnx`、`tokenizer.json` | `dense/onnx/model_quint8_avx2.onnx`、`dense/tokenizer.json` |
+   | [Cross-Encoder 固定版本](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/tree/1427fd652930e4ba29e8149678df786c240d8825) | `onnx/model_quint8_avx2.onnx`、`tokenizer.json` | `cross/model_quint8_avx2.onnx`、`cross/tokenizer.json` |
+
+3. 在已配置仓库、独立验收和分享权限的插件配置中填写绝对路径。
+
+   ```json
+   {
+     "activeLookup": {
+       "mode": "after-failure",
+       "ranker": {
+         "python": "C:\\DSH\\reforge-ranker\\venv\\Scripts\\python.exe",
+         "modelDir": "C:\\DSH\\reforge-ranker\\models",
+         "timeoutMs": 15000
+       }
+     }
+   }
+   ```
+
+每个 DSH 进程最多同时运行一次本地推理，工作进程通过标准输入读取查询并在结束时退出。推理阶段只使用本地权重。模型缺失、校验失败、输入超限、工作进程忙或超时，宿主回退到 BM25。交叉评分低于 −8 或第一名与第二名分差不足 2 时，系统保留语义拒选结果。这两个阈值来自固定开发集。设置 `ranker` 只影响复现后的主动查询。
+
+## Offline synthetic benchmark
+
+The following benchmark uses a frozen synthetic corpus. It does not open a Store, read private experience, train a model, contact a model API, or change SQLite/budgets/grants. Source verification and downstream task benefit are separate claims. Design and preregistered calibration: [ADR050](../../docs/decisions/050-offline-multilingual-hybrid.md).
 
 ## Recompute scoring without a model
 

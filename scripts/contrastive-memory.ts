@@ -1,4 +1,4 @@
-import { orderCandidates, selectCandidate, type Gate } from './candidate-memory-ranking.js';
+import { orderCandidates, selectCandidate, type Gate } from '../src/candidate-memory-ranking.js';
 import { factors, questions, type Facts, type Predicate } from './contrastive-fixtures.js';
 
 export interface Observation { facts: Facts; passes: boolean; controlsPass: boolean; split: 'discovery' | 'validation' }

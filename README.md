@@ -42,6 +42,7 @@ DSH-Reforge is a DeepSeek Harness plugin for traceable experience from test-veri
 - [经验维护检查](docs/memory-maintenance.md)帮助所有者通过 `memory-review` 只读核对经验来源、事实引用和当前代码条件。在源码目录运行 `npm run memory:demo` 可用合成数据演示三种检查结果。
 - [代码变更后的复验](docs/memory-maintenance.md#条件改变后如何复验)可在经验详情中预览，并由所有者按原验收和回归用例重新验证。原报告保留，维护报告也会标出同页共享测试证据的经验。
 - [验收驱动的修复 Agent 示例](examples/repair-agent/README.md)用脚本模拟模型响应，实际执行四种原生工具和独立测试，演示任务依赖、失败后的有限重规划，以及如何把合格经验放入上下文。
+- [普通 DSH 对话中的库存修复](examples/post-failure/README.md)演示 Agent 怎样在动手修补前复现失败、主动查经验，再用独立用例验收。源码版可选用本地 MiniLM 和 Cross-Encoder；运行 `npm run example:post-failure` 可先体验 BM25 路径。
 - [本地语义记忆评测](docs/evaluation/semantic-memory-v1.md)比较何时提供经验、何时拒选。在 36 条单候选合成样例中，比起单用余弦相似度，加入意图门槛少了 11 次误供，也少选了 2 个正例。该策略仅用于离线评测。
 - [Agent 经验上下文编译](docs/agent-context.md)可在 DSH 请求中按字节预算选择事实并保留来源。该功能需显式启用。[同预算对照](docs/evaluation/context-packing-v1.md)记录了去冗余策略与简单源顺序的结果。另见[公开项目研究](docs/research/agent-projects-20261115.md)。
 

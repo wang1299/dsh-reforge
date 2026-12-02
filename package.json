@@ -59,7 +59,10 @@
     "dist/scripts/repair-agent-workspace.js",
     "dist/scripts/benefit-study-files.js",
     "dist/scripts/semantic-memory-data.js",
-    "dist/scripts/semantic-memory-evaluation.js"
+    "dist/scripts/semantic-memory-evaluation.js",
+    "scripts/candidate-memory-score.py",
+    "compat/retrieval-embedding/requirements.txt",
+    "compat/retrieval-embedding/requirements-win-py310.lock"
   ],
   "exports": {
     ".": "./dist/src/dsh.js",
@@ -96,6 +99,7 @@
     "compat": "tsc && node --test dist/test/dsh.test.js dist/test/bundle.test.js dist/test/dsh-extraction.test.js",
     "demo": "tsc && node dist/scripts/demo.js",
     "example:customer-form": "tsc && node dist/scripts/customer-form.js",
+    "example:post-failure": "tsc && node dist/scripts/post-failure-example.js",
     "dsh-rehearsal": "tsc && node dist/scripts/agent-rehearsal.js",
     "panel": "node dist/src/cli.js panel",
     "prepack": "tsc && node scripts/build-client.mjs",
