@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import { gitBytes } from '../src/repository.js';
 import { EvolveService, type ActiveLookupPolicy } from '../src/service.js';
 import { Store } from '../src/store.js';
@@ -17,6 +18,72 @@ function active(store: Store, repo: string, verification: VerificationPolicy, ra
   return new EvolveService(store, repo, verification, false, undefined, true, false, undefined, undefined, { mode: 'after-failure', ranker });
 }
 const signal = () => new AbortController().signal;
+
+async function untilCreated(path: string) {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    try { await access(path); return; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    await pause(25);
+  }
+  throw new Error('Timed out waiting for the synthetic pytest process');
+}
+
+test('active acceptance directories must be disjoint and a retargeted configuration invalidates its witness even with identical tests', async () => {
+  const f = await fixture();
+  for (const dir of [f.repo, join(f.repo, 'tests'), f.home])
+    await assert.rejects(reproduceForLookup(f.repo, policy(dir), signal()), /outside the repository/);
+  const twin = join(f.home, 'same-tests'), link = join(f.home, 'owner-selection');
+  await mkdir(twin);
+  await copyFile(join(f.acceptance, 'test_acceptance.py'), join(twin, 'test_acceptance.py'));
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  await symlink(f.acceptance, link, type);
+  const witness = await reproduceForLookup(f.repo, policy(link), signal());
+  assert.equal(witness.reason, 'reproduced'); assert(await witness.stillCurrent());
+  await unlink(link); await symlink(twin, link, type);
+  assert.equal(await witness.stillCurrent(), false);
+});
+
+test('probe timeout and cancellation reap a sleeping pytest before removing its workspace', { timeout: 90000 }, async () => {
+  const f = await fixture(), file = join(f.acceptance, 'test_acceptance.py');
+  for (const stop of ['deadline', 'cancel']) {
+    const entered = join(f.home, stop);
+    await writeFile(file, [
+      'import os, pathlib, signal, time',
+      'def test_slow_check():',
+      '    if os.name == "posix": signal.signal(signal.SIGTERM, signal.SIG_IGN)',
+      '    pathlib.Path(' + JSON.stringify(entered) + ').write_text(str(pathlib.Path.cwd()), encoding="utf-8")',
+      '    time.sleep(40)'
+    ].join('\n'));
+    const controller = new AbortController();
+    const probe = reproduceForLookup(f.repo, { ...policy(f.acceptance), timeoutMs: stop === 'deadline' ? 7000 : 30000 }, controller.signal);
+    await untilCreated(entered);
+    const began = Date.now();
+    if (stop === 'cancel') controller.abort();
+    assert.deepEqual(await probe, { reason: 'reproduction_unavailable' });
+    assert(Date.now() - began < 20000, 'Sleeping test exceeded the probe stop bound');
+    const disposable = await readFile(entered, 'utf8');
+    await assert.rejects(access(disposable), { code: 'ENOENT' });
+  }
+});
+
+test('completed pytest does not wait for an unrelated background helper holding its standard output', { timeout: 60000 }, async () => {
+  const f = await fixture(), release = join(f.home, 'release'), entered = join(f.home, 'helper-ready');
+  const helper = ['import pathlib, time', 'pathlib.Path(' + JSON.stringify(entered) + ').touch()',
+    'for _ in range(1200):', '    if pathlib.Path(' + JSON.stringify(release) + ').exists(): break', '    time.sleep(0.025)'].join('\n');
+  await writeFile(join(f.acceptance, 'test_acceptance.py'), [
+    'import subprocess, sys', 'def test_background_helper(capfd):',
+    '    with capfd.disabled():',
+    '        subprocess.Popen([sys.executable, "-c", ' + JSON.stringify(helper) + '], cwd=' + JSON.stringify(f.home) + ', stdout=sys.stdout, stderr=sys.stderr)'
+  ].join('\n'));
+  const probe = reproduceForLookup(f.repo, policy(f.acceptance), signal());
+  try {
+    await untilCreated(entered);
+    const began = Date.now();
+    assert.deepEqual(await probe, { reason: 'tests_passed' });
+    assert(Date.now() - began < 15000, 'A background helper kept pytest transport open');
+  } finally { await writeFile(release, 'done'); }
+});
 
 test('reproduction binds the current tracked workspace and independent tests, strips parameter labels, and rejects collection errors', { timeout: 90000 }, async () => {
   const f = await fixture(), acceptance = join(f.acceptance, 'test_acceptance.py'), run = () => reproduceForLookup(f.repo, policy(f.acceptance), signal());

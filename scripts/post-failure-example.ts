@@ -25,8 +25,17 @@ import { createPilotFixture, offlineRepair, runPilotTests } from './pilot-fixtur
 const provider = 'reforge-post-failure-fixture';
 const goal = 'Fix the intermittent checkout inventory discrepancy.';
 const symptom = 'test_failed_persistence_restores_remaining';
+const checkoutProbe = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('failed'), failedTest: z.literal(symptom) }).strict(),
+  z.object({ status: z.enum(['passed', 'inconclusive']) }).strict(),
+]);
 const lookupReceipt = z.object({ reason: z.string(), notice: z.string(), failedTests: z.array(z.string()),
   route: z.enum(['none', 'bm25', 'bm25_fallback', 'neural']), fallbackReason: z.string().optional() });
+
+export function afterCheckoutProbe(receipt: z.infer<typeof checkoutProbe>, taskId: string): { name: string; args: Record<string, string> } {
+  if (receipt.status === 'failed') return { name: 'evolve_search_experience', args: {} };
+  return { name: 'evolve_finish_task', args: { taskId } };
+}
 
 async function seedSource(config: Config) {
   const { service } = createService(config);
@@ -55,6 +64,7 @@ class CheckoutAdapter extends LlmAdapter {
   error?: unknown;
   taskId?: string;
   applicationId?: string;
+  initialProbe?: z.infer<typeof checkoutProbe>;
   lookup?: z.infer<typeof lookupReceipt>;
   readonly actions: string[] = [];
   private lastCall?: { id: ToolCallId; name: string };
@@ -63,7 +73,7 @@ class CheckoutAdapter extends LlmAdapter {
   override providerRetryPolicy() { return resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, 'offline repair example'); }
 
   private next(options: GenerateOptions): { name: string; args: Record<string, string> } | null {
-    assert(options.provider === provider && options.model === 'scripted' && ++this.calls <= 6);
+    assert(options.provider === provider && options.model === 'scripted' && ++this.calls <= 7);
     if (!this.lastCall) {
       assert(!JSON.stringify(options.messages).includes(this.expected.strategy), 'Experience arrived before reproduction');
       return { name: 'evolve_begin_task', args: { summary: goal } };
@@ -77,10 +87,15 @@ class CheckoutAdapter extends LlmAdapter {
       case 'evolve_begin_task':
         this.taskId = z.object({ taskId: idSchema }).parse(value).taskId;
         assert(!block.text.includes(this.expected.strategy));
-        return { name: 'evolve_search_experience', args: {} };
+        return { name: 'fixture_reproduce_stock', args: {} };
+      case 'fixture_reproduce_stock':
+        assert(!JSON.stringify(options.messages).includes(this.expected.strategy), 'Experience arrived before the agent requested it');
+        this.initialProbe = checkoutProbe.parse(value);
+        return afterCheckoutProbe(this.initialProbe, this.taskId!);
       case 'evolve_search_experience': {
         const receipt = lookupReceipt.parse(value);
-        assert.deepEqual(receipt.failedTests, [symptom]);
+        assert(this.initialProbe?.status === 'failed');
+        assert.deepEqual(receipt.failedTests, [this.initialProbe.failedTest]);
         assert(receipt.route !== 'none' && receipt.notice.includes(this.expected.strategy),
           'Expected a verified rollback reference in the next model request (' + receipt.reason + ', ' + receipt.route + ')');
         const notice = JSON.parse(receipt.notice.slice(receipt.notice.indexOf('\n') + 1));
@@ -115,7 +130,8 @@ class CheckoutAdapter extends LlmAdapter {
         yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: action.name, arguments: args } };
         yield { type: 'finish', reason: { kind: 'tool-calls' } };
       } else {
-        const text = 'The inventory repair passed its acceptance and regression checks.';
+        const text = this.lookup ? 'The inventory repair passed its acceptance and regression checks.'
+          : 'The initial checkout test did not reproduce the reported failure. No lookup or patch was requested.';
         yield { type: 'block-start', index: 0, blockType: 'text' };
         yield { type: 'block-end', index: 0, block: { type: 'text', text } };
         yield { type: 'finish', reason: { kind: 'stop' } };
@@ -139,6 +155,15 @@ export async function postFailureExample(ranker?: { python: string; modelDir: st
     await ctx.plugin(SystemPrompt, {}).await(); await ctx.plugin(ToolRuntime, { mode: 'native' }).await();
     await ctx.plugin(plugin, { ...config, acceptanceDir: stockChecks, activeLookup: { mode: 'after-failure', ...(ranker ? { ranker } : {}) } }).await();
     const output = { schema: { type: 'string' as const }, render: (_: unknown, s: string) => [{ type: 'text' as const, text: JSON.stringify(s) }] };
+    ctx.tools.register(defineTool({ name: 'fixture_reproduce_stock', description: 'Run the checkout acceptance test on the current stock.py.', parameters: {},
+      output: { schema: { type: 'json' }, render: (_args, receipt) => [{ type: 'text', text: JSON.stringify(receipt) }] },
+      async execute(): Promise<z.infer<typeof checkoutProbe>> {
+        const result = await runPilotTests(python, repo, join(stockChecks, 'test_acceptance.py'), join(root, 'initial.xml'));
+        if (reproduces(result) && result.cases.some(c => c.status === 'failed' && c.id.endsWith('::' + symptom))) {
+          return { status: 'failed', failedTest: symptom };
+        }
+        return { status: passes(result) ? 'passed' : 'inconclusive' };
+      } }));
     ctx.tools.register(defineTool({ name: 'fixture_patch_stock', description: 'Apply the fixture rollback edit to stock.py.', parameters: {}, output,
       async execute() {
         assert(adapter.lookup && adapter.applicationId, 'Edit attempted before verified experience delivery');
@@ -166,7 +191,7 @@ export async function postFailureExample(ranker?: { python: string; modelDir: st
         handle.agent.cancel({ kind: 'hook', reason: 'example_deadline' }); reject(new Error('Example deadline exceeded'));
       }, 90000); })]);
       if (adapter.error) throw adapter.error;
-      assert.equal(adapter.calls, 6);
+      assert.equal(adapter.calls, 7);
       assert.equal(acceptedCases, 1); assert.equal(regressionCases, 3);
     } finally { clearTimeout(timer); await handle.dispose(); }
   } finally { await ctx.fiber.dispose(); }
@@ -181,7 +206,7 @@ export async function postFailureExample(ranker?: { python: string; modelDir: st
     assert.equal(store.extraction.grants().length, 0);
   } finally { store.close(); }
   const report = { kind: 'ordinary-dsh-post-failure', model: 'scripted', providerHttpCalls: 0, benefitMeasured: false,
-    sourceVerified: true, failedTests: adapter.lookup!.failedTests, route: adapter.lookup!.route, fallbackReason: adapter.lookup!.fallbackReason ?? null,
+    sourceVerified: true, initialProbe: adapter.initialProbe, failedTests: adapter.lookup!.failedTests, route: adapter.lookup!.route, fallbackReason: adapter.lookup!.fallbackReason ?? null,
     nextRequestReceivedReference: true, experienceId: experience.id, revision: experience.revision, applicationId: adapter.applicationId!,
     toolCalls: adapter.actions, passedAcceptance: acceptedCases, passedRegressions: regressionCases };
   const path = join(root, 'report.json'); await writeFile(path, JSON.stringify(report, null, 2), { flag: 'wx' });
