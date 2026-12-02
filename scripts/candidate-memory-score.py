@@ -1,4 +1,4 @@
-"""CPU-only inference on bounded text. export uses the public fixture; rank reads one request on stdin."""
+"""CPU-only inference. live-rank reads an owner-configured model directory and one stdin request."""
 import hashlib
 import importlib.metadata
 import json
@@ -12,30 +12,29 @@ WORK = ROOT / ".probe-work"
 CORPUS = ROOT / "test/fixtures/candidate-memory-v1.json"
 CROSS_REV = "1427fd652930e4ba29e8149678df786c240d8825"
 CROSS_FILES = {
-    "model_quint8_avx2.onnx": "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b",
-    "tokenizer.json": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+    "model_quint8_avx2.onnx": (118620016, "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b"),
+    "tokenizer.json": (17082660, "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626"),
 }
 
 
-def checked(path, expected):
+def checked(path, size, expected):
     with path.open("rb") as stream:
-        h = hashlib.sha256()
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(block)
-    if h.hexdigest() != expected:
+        data = stream.read(size + 1)
+    if len(data) != size or hashlib.sha256(data).hexdigest() != expected:
         raise ValueError("Unexpected model artifact")
-    return str(path)
+    return data
 
 
 class Model:
     def __init__(self, model, tokenizer, pad):
         from tokenizers import Tokenizer
         import onnxruntime as ort
-        self.tokenizer = Tokenizer.from_file(tokenizer)
+        self.tokenizer = Tokenizer.from_buffer(tokenizer)
         self.tokenizer.no_truncation()
         self.tokenizer.enable_padding(pad_id=self.tokenizer.token_to_id(pad), pad_token=pad)
         options = ort.SessionOptions()
         options.intra_op_num_threads = options.inter_op_num_threads = 1
+        ort.disable_telemetry_events()
         self.session = ort.InferenceSession(model, sess_options=options, providers=["CPUExecutionProvider"])
 
     def predict(self, texts):
@@ -53,15 +52,13 @@ class Model:
 
 
 class Ranker:
-    def __init__(self):
-        sys.path.insert(0, str(WORK / "t056-python-packages"))
+    def __init__(self, dense_dir, cross_dir):
         for name, version in {"onnxruntime": "1.23.2", "tokenizers": "0.23.3", "numpy": "2.2.6"}.items():
             if importlib.metadata.version(name) != version:
                 raise ValueError("Unexpected optional runtime")
         dense = json.loads((ROOT / "compat/retrieval-embedding/model.json").read_text())
-        paths = [checked(WORK / "t056-model" / f["path"], f["sha256"]) for f in dense["files"][:2]]
-        self.dense = Model(*paths, "<pad>")
-        self.cross = Model(*[checked(WORK / "candidate-cross" / f, h) for f, h in CROSS_FILES.items()], "<pad>")
+        self.dense = Model(*[checked(dense_dir / f["path"], f["bytes"], f["sha256"]) for f in dense["files"][:2]], "<pad>")
+        self.cross = Model(*[checked(cross_dir / name, size, sha) for name, (size, sha) in CROSS_FILES.items()], "<pad>")
 
     def embed(self, texts):
         import numpy as np
@@ -89,20 +86,32 @@ class Ranker:
 
 
 def main():
-    if sys.argv[1:] not in (["export"], ["rank"]):
-        raise SystemExit("Usage: candidate-memory-score.py export | rank")
-    model = Ranker()
-    if sys.argv[1] == "rank":
+    if len(sys.argv) == 3 and sys.argv[1] == "live-rank" and Path(sys.argv[2]).is_absolute():
+        assets = Path(sys.argv[2])
+        dense_dir, cross_dir = assets / "dense", assets / "cross"
+    elif sys.argv[1:] in (["rank"], ["export"]):
+        sys.path.insert(0, str(WORK / "t056-python-packages"))
+        dense_dir, cross_dir = WORK / "t056-model", WORK / "candidate-cross"
+    else:
+        raise SystemExit("Usage: candidate-memory-score.py export | rank | live-rank MODEL_DIRECTORY")
+    if sys.argv[1] in ("rank", "live-rank"):
         raw = sys.stdin.buffer.read(16385)
         if len(raw) > 16384:
             raise ValueError("Input too large")
         request = json.loads(raw)
         docs, query = request["candidates"], request["query"]
-        if not 1 <= len(docs) <= 12 or not 0 < len(query) <= 1000:
+        if not isinstance(query, str) or not 0 < len(query) <= 1000 or not isinstance(docs, list) or not 1 <= len(docs) <= 12:
             raise ValueError("Invalid ranking request")
+        if any(not isinstance(d, dict) or set(d) != {"id", "text"} or not isinstance(d["id"], str)
+               or not 0 < len(d["id"]) <= 96 or not isinstance(d["text"], str) or not d["text"].strip() for d in docs):
+            raise ValueError("Invalid ranking documents")
+        if len({d["id"] for d in docs}) != len(docs):
+            raise ValueError("Duplicate ranking documents")
+        model = Ranker(dense_dir, cross_dir)
         result = model.rank(query, docs, model.embed([d["text"] for d in docs]))
         print(json.dumps(result))
         return
+    model = Ranker(dense_dir, cross_dir)
     raw = CORPUS.read_text(encoding="utf-8")
     families = json.loads(raw)
     results = {}

@@ -16,6 +16,30 @@ function bounded(files: File[]): File[] {
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+export function readTrackedWorkspace(root: string): { files: File[]; sourceHead: string; dependencyDigest: string } {
+  const version = snapshot(root);
+  const unsafeNew = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(p => p.endsWith('.py'));
+  if (unsafeNew.length) throw new Error('Untracked Python files require an explicit capture design');
+  const changed = git(root, ['diff', '--name-only', '-z', 'HEAD', '--']).split('\0').filter(Boolean);
+  if (changed.some(p => !supported(p))) throw new Error('Unsupported file change in automatic capture');
+  const ignored = new Set(git(root, ['ls-files', '-ci', '--exclude-standard', '-z']).split('\0'));
+  const files: File[] = [];
+  let totalBytes = 0;
+  for (const line of git(root, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean)) {
+    const match = line.match(/^(100644|100755) [a-f0-9]{40} 0\t(.+)$/);
+    if (!match) throw new Error('Unsupported index entry or symlink');
+    const path = relativePath.parse(match[2]); if (!supported(path)) continue;
+    if (ignored.has(path)) throw new Error('Ignored tracked Python files cannot enter snapshots');
+    const parts = path.split('/'); for (let n = 1; n <= parts.length; n++) if (lstatSync(join(root, ...parts.slice(0, n))).isSymbolicLink()) throw new Error('Snapshot symlink rejected');
+    const full = safeFile(root, path); if (lstatSync(full).isSymbolicLink()) throw new Error('Snapshot symlink rejected');
+    const stat = lstatSync(full); if (stat.size > 512 * 1024) throw new Error('Snapshot file too large');
+    totalBytes += stat.size;
+    if (files.length >= 500 || totalBytes > 8 * 1024 * 1024) throw new Error('Snapshot size limit exceeded');
+    files.push({ path, mode: match[1]!, bytes: readFileSync(full) });
+  }
+  return { files: bounded(files), sourceHead: version.commit, dependencyDigest: version.scope.dependencyDigest };
+}
+
 /** Private immutable Git objects; the user's Git index, refs and worktree are never written. */
 export class WorkspaceSnapshots {
   constructor(readonly directory: string, readonly root: string) {
@@ -30,28 +54,8 @@ export class WorkspaceSnapshots {
     return execFileSync('git', ['--git-dir=' + resolve(this.directory), ...args], { input, maxBuffer: 12 * 1024 * 1024, windowsHide: true,
       env: this.environment() });
   }
-  private workspace(): { files: File[]; sourceHead: string; dependencyDigest: string } {
-    const version = snapshot(this.root);
-    const unsafeNew = git(this.root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(p => p.endsWith('.py'));
-    if (unsafeNew.length) throw new Error('Untracked Python files require an explicit capture design');
-    const changed = git(this.root, ['diff', '--name-only', '-z', 'HEAD', '--']).split('\0').filter(Boolean);
-    if (changed.some(p => !supported(p))) throw new Error('Unsupported file change in automatic capture');
-    const ignored = new Set(git(this.root, ['ls-files', '-ci', '--exclude-standard', '-z']).split('\0'));
-    const files: File[] = [];
-    for (const line of git(this.root, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean)) {
-      const match = line.match(/^(100644|100755) [a-f0-9]{40} 0\t(.+)$/);
-      if (!match) throw new Error('Unsupported index entry or symlink');
-      const path = relativePath.parse(match[2]); if (!supported(path)) continue;
-      if (ignored.has(path)) throw new Error('Ignored tracked Python files cannot enter snapshots');
-      const parts = path.split('/'); for (let n = 1; n <= parts.length; n++) if (lstatSync(join(this.root, ...parts.slice(0, n))).isSymbolicLink()) throw new Error('Snapshot symlink rejected');
-      const full = safeFile(this.root, path); if (lstatSync(full).isSymbolicLink()) throw new Error('Snapshot symlink rejected');
-      const stat = lstatSync(full); if (stat.size > 512 * 1024) throw new Error('Snapshot file too large');
-      files.push({ path, mode: match[1]!, bytes: readFileSync(full) });
-    }
-    return { files: bounded(files), sourceHead: version.commit, dependencyDigest: version.scope.dependencyDigest };
-  }
   capture(parent?: string): WorkspaceVersion {
-    const before = this.workspace();
+    const before = readTrackedWorkspace(this.root);
     if (existsSync(this.directory)) {
       if (lstatSync(this.directory).isSymbolicLink()) throw new Error('Private snapshot store symlink');
       const size = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((n, e) => {
@@ -64,7 +68,7 @@ export class WorkspaceSnapshots {
       execFileSync('git', ['init', '--bare', this.directory], { windowsHide: true, stdio: 'ignore', env: this.environment() });
     }
     const contentDigest = fingerprint(before.files);
-    const after = this.workspace();
+    const after = readTrackedWorkspace(this.root);
     if (fingerprint(after.files) !== contentDigest || after.sourceHead !== before.sourceHead || after.dependencyDigest !== before.dependencyDigest) throw new Error('Workspace changed during capture');
     if (parent && fingerprint(this.files(parent)) === contentDigest) return { commit: parent, digest: contentDigest, sourceHead: before.sourceHead, dependencyDigest: before.dependencyDigest };
     const entries = before.files.map(f => ({ ...f, sha: this.command(['hash-object', '-w', '--stdin'], f.bytes).toString().trim() }));
@@ -90,7 +94,7 @@ export class WorkspaceSnapshots {
   }
   validate(version: WorkspaceVersion): void { workspaceVersionSchema.parse(version); if (fingerprint(this.files(version.commit)) !== version.digest) throw new Error('Private snapshot changed'); }
   matches(version: WorkspaceVersion): boolean {
-    try { this.validate(version); const current = this.workspace(); return fingerprint(current.files) === version.digest && current.sourceHead === version.sourceHead && current.dependencyDigest === version.dependencyDigest; } catch { return false; }
+    try { this.validate(version); const current = readTrackedWorkspace(this.root); return fingerprint(current.files) === version.digest && current.sourceHead === version.sourceHead && current.dependencyDigest === version.dependencyDigest; } catch { return false; }
   }
   paths(commit: string): string[] { return this.files(commit).map(f => f.path); }
   changedFiles(base: string, fixed: string): string[] { return this.command(['diff', '--name-only', '-z', '--diff-filter=ACMR', shaSchema.parse(base), shaSchema.parse(fixed), '--', '*.py']).toString().split('\0').filter(Boolean); }

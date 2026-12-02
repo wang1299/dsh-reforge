@@ -8,6 +8,7 @@ import { EvolveService } from './service.js';
 import { extractionPolicySchema } from './extraction-domain.js';
 import { legacyConfigEnvironment } from './legacy.js';
 import { memoryContextSchema } from './agent-context.js';
+import { activeRankerConfigSchema } from './active-memory-ranker.js';
 
 export const configSchema = z.object({
   repoRoot: z.string().min(1), dataDir: z.string().min(1).optional(),
@@ -16,10 +17,13 @@ export const configSchema = z.object({
   automaticLearning: z.boolean().default(false),
   extraction: extractionPolicySchema.optional(),
   memoryContext: memoryContextSchema.optional(),
+  activeLookup: z.object({ mode: z.literal('after-failure'), ranker: activeRankerConfigSchema.optional() }).strict().optional(),
   acceptanceDir: z.string().min(1).optional(), python: z.string().min(1).default('python'),
   regressionPath: z.string().min(1).default('tests'), timeoutMs: z.number().int().min(100).max(120000).default(15000),
 }).strict().refine(c => !c.automaticLearning || c.executionTrusted && c.backgroundVerification && c.shareWithModel && c.extraction !== undefined && c.acceptanceDir !== undefined,
-  'Automatic learning requires explicit execution, background verification, sharing, extraction and independent acceptance configuration');
+  'Automatic learning requires explicit execution, background verification, sharing, extraction and independent acceptance configuration')
+  .refine(c => !c.activeLookup || c.executionTrusted && c.shareWithModel && c.acceptanceDir !== undefined,
+    'Active lookup requires executionTrusted, shareWithModel and an independent acceptanceDir');
 export type Config = z.input<typeof configSchema>;
 export function environmentConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const current = env.DSH_REFORGE_CONFIG; const legacy = env[legacyConfigEnvironment];
@@ -37,6 +41,6 @@ export function createService(input: Config): { service: EvolveService; config: 
     trusted: config.executionTrusted, python: config.python,
     acceptanceDir: config.acceptanceDir ? resolve(config.acceptanceDir) : join(dataDir, 'acceptance-not-configured'),
     regressionPath: config.regressionPath, timeoutMs: config.timeoutMs,
-  }, config.backgroundVerification, config.extraction, config.shareWithModel, config.automaticLearning, undefined, config.memoryContext);
+  }, config.backgroundVerification, config.extraction, config.shareWithModel, config.automaticLearning, undefined, config.memoryContext, config.activeLookup);
   return { service, config };
 }

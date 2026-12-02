@@ -11,7 +11,7 @@ import { EvolveService } from '../src/service.js';
 import { RepairAgent } from '../src/repair-agent.js';
 import { applicability, snapshot } from '../src/repository.js';
 import { candidateSearchGate } from './candidate-memory-evaluate.js';
-import { selectCandidate } from './candidate-memory-ranking.js';
+import { selectCandidate } from '../src/candidate-memory-ranking.js';
 import { studyCases } from './benefit-study-cases.js';
 import { createStudySourceBank, newStudyRoot } from './benefit-study-preflight.js';
 import { repairWorkspace } from './repair-agent-workspace.js';

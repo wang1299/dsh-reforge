@@ -6,6 +6,9 @@ export type Scores = z.infer<typeof shortlist>;
 export type Method = 'dense' | 'cross';
 export interface Gate { minimum: number; margin: number }
 
+/** Frozen development thresholds for the pinned multilingual Cross-Encoder (ADR070). */
+export const localCrossGate: Gate = { minimum: -8, margin: 2 };
+
 /** Accept only unique eligible IDs and a full shortlist (or the entire smaller pool). */
 export function orderCandidates(raw: unknown, eligible: readonly string[], method: Method) {
   const parsed = shortlist.safeParse(raw);

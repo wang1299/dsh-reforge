@@ -5,7 +5,8 @@ import { Store } from './store.js';
 import { applicability, snapshot, requestScopeReader } from './repository.js';
 import { candidateSchema, digest, feedbackSchema, idSchema, redact, textSchema, RevisionConflict,
   type Application, type Candidate, type Evidence, type Experience, type Feedback, type Scope, type Task } from './domain.js';
-import { verifyRepair, verifyWorkspaceRepair, type VerificationPolicy } from './verification.js';
+import { reproduceForLookup, verifyRepair, verifyWorkspaceRepair, type VerificationPolicy } from './verification.js';
+import { rankActiveMemory, type ActiveRankerConfig } from './active-memory-ranker.js';
 import { AutomaticLearning } from './automatic-learning.js';
 import { retrievalPolicy, type TextMatch } from './retrieval.js';
 import { RetrievalRuntime, explanationTerms, type CandidateExplanation, type CandidateReason, type RetrievalStatus } from './retrieval-runtime.js';
@@ -17,6 +18,17 @@ import { ExtractionJobs, extractionMaterial } from './extraction.js';
 import { modelFailureReasons, type ExtractionJob, type ExtractionPolicy } from './extraction-domain.js';
 import { OwnerTaskInput } from './owner-task-input.js';
 import { assertOrdinaryVerificationAllowed } from './memory-revalidation.js';
+
+type SelectionMode = 'evidence-v1' | 'feedback-v1' | 'bm25-v1';
+export interface ActiveLookupPolicy { mode: 'after-failure'; ranker?: ActiveRankerConfig }
+type LookupRoute = 'neural' | 'bm25' | 'bm25_fallback';
+interface LookupSelection {
+  query: string; route: LookupRoute; fallbackReason?: string; pool?: string;
+  candidateId?: string; abstention?: string;
+}
+interface LookupReply { reason: string; notice: string; route: LookupRoute | 'none'; failedTests: string[]; fallbackReason?: string }
+const poolIdentity = (experiences: readonly Experience[]) =>
+  digest(JSON.stringify(experiences.map(e => [e.id, e.revision, e.verificationId])));
 
 function cleanCandidate(value: unknown): Candidate {
   const item = candidateSchema.parse(value);
@@ -38,8 +50,9 @@ export class EvolveService {
   readonly automatic: AutomaticLearning;
   readonly ownerInput: OwnerTaskInput;
   private readonly repoId: string;
-  constructor(readonly store: Store, readonly root: string, readonly policy: VerificationPolicy, backgroundVerification = false, extractionPolicy?: ExtractionPolicy, private readonly modelSharingAllowed = false, automaticLearning = false, private readonly retrievalRuntime = new RetrievalRuntime(), private readonly memoryContext?: MemoryContextPolicy) {
+  constructor(readonly store: Store, readonly root: string, readonly policy: VerificationPolicy, backgroundVerification = false, extractionPolicy?: ExtractionPolicy, private readonly modelSharingAllowed = false, automaticLearning = false, private readonly retrievalRuntime = new RetrievalRuntime(), private readonly memoryContext?: MemoryContextPolicy, readonly activeLookup?: ActiveLookupPolicy) {
     if (memoryContext) memoryContextSchema.parse(memoryContext);
+    if (activeLookup && (!policy.trusted || !modelSharingAllowed)) throw new Error('Active lookup requires execution trust and sharing');
     if (automaticLearning && (!policy.trusted || !backgroundVerification || !extractionPolicy || !modelSharingAllowed)) throw new Error('Automatic learning requires explicit execution, background verification, sharing and extraction authorization');
     this.jobs = new EvidenceJobs(store, root, policy, backgroundVerification, verifyRepair, automaticLearning);
     this.repoId = snapshot(root).scope.repoId;
@@ -243,11 +256,60 @@ export class EvolveService {
     const selection = this.selectMemory(taskId, 'evidence-v1', this.memoryContext);
     return selection.notice ?? legacyExperienceNotice(selection.experience, selection.application);
   }
-  private selectMemory(taskId: string, mode: 'evidence-v1' | 'feedback-v1' | 'bm25-v1', contextPolicy?: MemoryContextPolicy): { application: Application | null; experience: Experience | null; reasons: string[]; notice?: string } {
+  /** Reproduce once per open ordinary task; no model-supplied tests, commands, query or corpus. */
+  async searchAfterFailure(taskId: string, sessionId: string, signal: AbortSignal): Promise<LookupReply> {
+    const skip = (reason: string): LookupReply => ({ reason, notice: '', route: 'none', failedTests: [] });
+    if (!this.activeLookup || !this.modelSharingAllowed || !this.policy.trusted || signal.aborted) return skip('unavailable');
+    const ordinaryTask = () => {
+      const task = this.requireTask(taskId, sessionId);
+      return task.state === 'open' && !this.store.ownerInputs.classification(task) ? task : null;
+    };
+    const task = ordinaryTask();
+    if (!task) return skip('task_unavailable');
+    if (this.store.applications().some(a => a.taskId === task.id)) return skip('already_applied');
+    if (!this.store.event('post-failure:' + task.id, task.id, new Date().toISOString(), { kind: 'post_failure_lookup_started' }))
+      return skip('already_attempted');
     const started = performance.now();
-    z.enum(['evidence-v1', 'feedback-v1', 'bm25-v1']).parse(mode);
-    const { task, current: taskSnapshot } = this.checkedTask(taskId); if (task.state !== 'open') throw new Error('Task is closed');
-    if (this.store.applications().some((a) => a.taskId === task.id)) return { application: null, experience: null, reasons: ['already_applied_one_experience'] };
+    const recordSkip = (reason: string) => {
+      this.retrievalRuntime.record({ taskId, mode: 'evidence-v1', completedAt: new Date().toISOString(), outcome: 'abstained',
+        selectedId: null, selectedRevision: null, applicationId: null, candidatesConsidered: 0, eligibleCount: 0, omittedCandidates: 0, candidates: [],
+        cache: 'not_searched', generation: 0, activeLookup: { route: 'none', reason }, timings: { qualificationMs: 0,
+          lookupMs: 0, buildMs: null, queryMs: 0, selectionMs: 0, totalMs: performance.now() - started } });
+      return skip(reason);
+    };
+    const witness = await reproduceForLookup(this.root, this.policy, signal).catch(() => null);
+    if (signal.aborted) return skip('cancelled');
+    if (!witness || witness.reason !== 'reproduced') return recordSkip(witness?.reason ?? 'reproduction_unavailable');
+    if (!ordinaryTask()) return skip('task_unavailable');
+    const query = task.summary.slice(0, 600) + ' ' + witness.failedTests.map(n => n.slice(5).replaceAll('_', ' ')).join(' ');
+    const lookup: LookupSelection = { query: query.slice(0, 1000), route: 'bm25' };
+    if (this.activeLookup.ranker) {
+      const { current } = this.checkedTask(taskId, sessionId);
+      const { experiences } = this.qualifyMemory(task, current, 'evidence-v1', lookup.query);
+      if (experiences.length) {
+        const result = await rankActiveMemory(this.activeLookup.ranker, lookup.query,
+          experiences.map(e => ({ id: e.id, text: e.title + '\n' + e.strategy })), signal);
+        if (result.kind === 'aborted' || signal.aborted) return skip('cancelled');
+        if (result.kind === 'unavailable') { lookup.route = 'bm25_fallback'; lookup.fallbackReason = result.reason; }
+        else {
+          lookup.route = 'neural'; lookup.pool = poolIdentity(experiences);
+          if (result.kind === 'selected') lookup.candidateId = result.id;
+          else lookup.abstention = result.reason;
+        }
+      }
+    }
+    if (signal.aborted) return skip('cancelled');
+    if (!await witness.stillCurrent().catch(() => false)) return recordSkip('workspace_changed');
+    if (signal.aborted) return skip('cancelled');
+    return this.store.transaction(() => {
+      this.store.lockTask(taskId);
+      if (!ordinaryTask()) return skip('task_unavailable');
+      const selection = this.selectMemory(taskId, 'evidence-v1', this.memoryContext ?? { policy: 'evidence-mmr-v1', maxNoticeBytes: 4096 }, lookup);
+      return { reason: selection.notice ? 'provided' : selection.skip ?? 'no_eligible_match', notice: selection.notice ?? '',
+        failedTests: witness.failedTests, route: lookup.route, ...(lookup.fallbackReason ? { fallbackReason: lookup.fallbackReason } : {}) };
+    });
+  }
+  private qualifyMemory(task: Task, taskSnapshot: ReturnType<typeof snapshot>, mode: SelectionMode, query: string) {
     const reasons: string[] = [];
     const bank = this.store.experiences();
     const scopeReader = this.retrievalRuntime.scopeReads === 'request' ? requestScopeReader(this.root, taskSnapshot) : null;
@@ -256,13 +318,12 @@ export class EvolveService {
     const explain = (experience: Experience, reason: CandidateReason, match?: { score: number; anchors: number }, combinedScore: number | null = null, alias?: string): CandidateExplanation => ({
       id: experience.id, revision: experience.revision, title: redact(experience.title, 80), reason,
       textScore: match?.score ?? null, combinedScore, anchors: match?.anchors ?? null,
-      ...(match ? explanationTerms(task.summary, alias ?? experience.title, experience.strategy) : { titleTerms: [], strategyTerms: [] }),
+      ...(match ? explanationTerms(query, alias ?? experience.title, experience.strategy) : { titleTerms: [], strategyTerms: [] }),
     });
     const exclude = (experience: Experience, reason: CandidateReason): void => {
       if (experience.scope.repoId === this.repoId && excluded.length < 5) excluded.push(explain(experience, reason));
     };
     const eligible = new Map<string, { experience: Experience; scope: Scope }>();
-    const ranked: { experience: Experience; score: number; textScore: number; utility: number; anchors: number; scope: Scope; evidence?: ContextEvidence }[] = [];
     for (const experience of bank) {
       if (experience.sourceTaskId === task.id) { reasons.push(experience.id + ':source_task'); exclude(experience, 'source_task'); continue; }
       if (experience.status !== 'source_verified') { reasons.push(experience.id + ':' + experience.status); exclude(experience, experience.status); continue; }
@@ -290,13 +351,25 @@ export class EvolveService {
       if (negative) { exclude(eligible.get(id)!.experience, 'owner_irrelevant_context'); eligible.delete(id); reasons.push(`${id}:owner_irrelevant_context; feedback=${negative.feedbackId}; application=${negative.applicationId}; task=${negative.taskId}`); }
     }
     const experiences = [...eligible.values()].map((e) => e.experience);
+    return { bank, eligible, scopeReader, snapshotPasses, reasons, excluded, explain, memory, experiences };
+  }
+  private selectMemory(taskId: string, mode: SelectionMode, contextPolicy?: MemoryContextPolicy, lookup?: LookupSelection): { application: Application | null; experience: Experience | null; reasons: string[]; notice?: string; skip?: string } {
+    const started = performance.now();
+    z.enum(['evidence-v1', 'feedback-v1', 'bm25-v1']).parse(mode);
+    const { task, current: taskSnapshot } = this.checkedTask(taskId); if (task.state !== 'open') throw new Error('Task is closed');
+    if (this.store.applications().some((a) => a.taskId === task.id)) return { application: null, experience: null, reasons: ['already_applied_one_experience'], ...(lookup && { skip: 'already_applied' }) };
+    const query = lookup?.query ?? task.summary;
+    const { bank, eligible, scopeReader, snapshotPasses, reasons, excluded, explain, memory, experiences } = this.qualifyMemory(task, taskSnapshot, mode, query);
+    const ranked: { experience: Experience; score: number; textScore: number; utility: number; anchors: number; scope: Scope; evidence?: ContextEvidence }[] = [];
     const qualified = performance.now();
-    const search = this.retrievalRuntime.search(task.summary, experiences, this.repoId + ':' + mode);
+    const neural = lookup?.route === 'neural';
+    const search = neural ? { matches: [], cache: 'not_searched' as const, generation: 0, lookupMs: 0, buildMs: null, queryMs: 0 }
+      : this.retrievalRuntime.search(query, experiences, this.repoId + ':' + mode);
     const original: TextMatch[] = search.matches; const searched = performance.now();
     for (const m of original) if (m.reason) reasons.push(m.id + ':' + m.reason);
     const originalMatches = original.filter((m) => m.reason === null);
-    const matches: { id: string; score: number; anchors: number; evidence?: ContextEvidence }[] = originalMatches.length || mode === 'bm25-v1'
-      ? originalMatches : rankFeedback(task.summary, experiences, memory);
+    const matches: { id: string; score: number; anchors: number; evidence?: ContextEvidence }[] = neural || originalMatches.length || mode === 'bm25-v1'
+      ? originalMatches : rankFeedback(query, experiences, memory);
     for (const match of matches) {
       const { experience, scope } = eligible.get(match.id)!;
       const uses = new Set(this.store.applications().filter((a) => a.experienceId === experience.id && a.revision === experience.revision).map((a) => a.id));
@@ -308,25 +381,28 @@ export class EvolveService {
         ...(match.evidence ? { evidence: match.evidence } : {}) });
     }
     ranked.sort((a, b) => b.score - a.score || a.experience.id.localeCompare(b.experience.id));
-    const originalTop = ranked[0];
-    const ownerReason = originalTop ? this.ownerInput.veto(task, originalTop.experience) : null;
+    const lexical = ranked[0];
+    const neuralSkip = neural && lookup.pool !== poolIdentity(experiences) ? 'candidates_changed' : lookup?.abstention;
+    const originalTop = neural ? (!neuralSkip && lookup.candidateId ? eligible.get(lookup.candidateId)?.experience : undefined) : lexical?.experience;
+    const ownerReason = originalTop ? this.ownerInput.veto(task, originalTop) : null;
     let selected = ownerReason ? undefined : originalTop;
-    if (ownerReason && originalTop) reasons.push(originalTop.experience.id + ':' + ownerReason);
+    if (ownerReason && originalTop) reasons.push(originalTop.id + ':' + ownerReason);
     const applicationId = selected ? randomUUID() : null;
-    const compiled = selected && contextPolicy ? compileAgentContext({ experience: selected.experience,
-      citations: this.provenance(selected.experience).citations, applicationId: applicationId!, query: task.summary, policy: contextPolicy }) : null;
+    const compiled = selected && contextPolicy ? compileAgentContext({ experience: selected,
+      citations: this.provenance(selected).citations, applicationId: applicationId!, query, policy: contextPolicy }) : null;
     const contextReason = compiled && compiled.decision.status !== 'provided'
       ? compiled.decision.status === 'mandatory_over_budget' ? 'context_budget_exceeded' : 'context_invalid_source' : null;
-    if (contextReason && originalTop) { reasons.push(originalTop.experience.id + ':' + contextReason); selected = undefined; }
+    if (contextReason && originalTop) { reasons.push(originalTop.id + ':' + contextReason); selected = undefined; }
     const record = (application: Application | null): void => {
       const candidates: CandidateExplanation[] = [];
-      if (selected) candidates.push(explain(selected.experience, selected.evidence ? 'owner_accepted_context' : 'original_text',
-        { score: selected.textScore, anchors: selected.anchors }, selected.score, selected.evidence?.summary));
-      else if (originalTop && (ownerReason || contextReason)) candidates.push(explain(originalTop.experience, (ownerReason || contextReason)!,
-        { score: originalTop.textScore, anchors: originalTop.anchors }, originalTop.score, originalTop.evidence?.summary));
+      if (originalTop) {
+        const reason = ownerReason ?? contextReason ?? (neural ? 'neural_rerank' : lexical?.evidence ? 'owner_accepted_context' : 'original_text');
+        candidates.push(explain(originalTop, reason, lexical && { score: lexical.textScore, anchors: lexical.anchors },
+          lexical?.score ?? null, lexical?.evidence?.summary));
+      }
       for (const match of original) {
         if (candidates.length >= 5) break;
-        if (match.id === originalTop?.experience.id) continue;
+        if (match.id === originalTop?.id) continue;
         candidates.push(explain(eligible.get(match.id)!.experience, match.reason ?? 'lower_rank', match,
           ranked.find(row => row.experience.id === match.id)?.score ?? null));
       }
@@ -334,8 +410,10 @@ export class EvolveService {
       const considered = bank.filter(e => e.scope.repoId === this.repoId).length;
       const completed = performance.now();
       this.retrievalRuntime.record({ taskId: task.id, mode, completedAt: new Date().toISOString(),
-        outcome: selected ? 'selected' : 'abstained', selectedId: selected?.experience.id ?? null,
-        selectedRevision: selected?.experience.revision ?? null, applicationId: application?.id ?? null,
+        ...(lookup ? { activeLookup: { route: lookup.route, reason: neuralSkip ?? ownerReason ?? contextReason ?? (selected ? 'provided' : 'no_eligible_match'),
+          ...(lookup.fallbackReason ? { fallbackReason: lookup.fallbackReason } : {}) } } : {}),
+        outcome: selected ? 'selected' : 'abstained', selectedId: selected?.id ?? null,
+        selectedRevision: selected?.revision ?? null, applicationId: application?.id ?? null,
         candidatesConsidered: considered, eligibleCount: eligible.size, omittedCandidates: Math.max(0, considered - candidates.length), candidates,
         cache: search.cache, generation: search.generation,
         scopeChecks: { snapshotPasses, conditionPathsChecked: scopeReader?.pathsChecked() ?? null, lifetime: scopeReader ? 'request' : 'per-experience' },
@@ -343,13 +421,16 @@ export class EvolveService {
         timings: { qualificationMs: qualified - started, lookupMs: search.lookupMs, buildMs: search.buildMs,
           queryMs: search.queryMs, selectionMs: completed - searched, totalMs: completed - started } });
     };
-    if (!selected) { record(null); return { application: null, experience: null, reasons: reasons.length ? reasons : ['no_experiences'], ...(compiled ? { notice: '' } : {}) }; }
-    const application: Application = { id: applicationId!, taskId: task.id, experienceId: selected.experience.id,
-      revision: selected.experience.revision, reason: `Applicable code/dependency scope; ${mode}${mode === 'evidence-v1' ? ':complete_fact_sources; feedback-v1' : ''}; text=${retrievalPolicy.version}:${selected.textScore.toFixed(3)}; utility=${selected.utility.toFixed(3)}; anchors=${selected.anchors}; combined=${selected.score.toFixed(3)}`
-        + (selected.evidence ? `; fallback_owner_accepted_inference; feedback=${selected.evidence.feedbackId}; application=${selected.evidence.applicationId}; task=${selected.evidence.taskId}` : '; original_text'), createdAt: new Date().toISOString() };
-    this.store.putApplication(application);
+    if (!selected) { record(null); return { application: null, experience: null, reasons: reasons.length ? reasons : ['no_experiences'],
+      ...(lookup ? { skip: neuralSkip ?? ownerReason ?? contextReason ?? 'no_eligible_match' } : {}), ...(compiled ? { notice: '' } : {}) }; }
+    const reason = lexical ? (lookup ? 'post_failure_' + lookup.route + '; ' : '') + `Applicable code/dependency scope; ${mode}${mode === 'evidence-v1' ? ':complete_fact_sources; feedback-v1' : ''}; text=${retrievalPolicy.version}:${lexical.textScore.toFixed(3)}; utility=${lexical.utility.toFixed(3)}; anchors=${lexical.anchors}; combined=${lexical.score.toFixed(3)}`
+      + (lexical.evidence ? `; fallback_owner_accepted_inference; feedback=${lexical.evidence.feedbackId}; application=${lexical.evidence.applicationId}; task=${lexical.evidence.taskId}` : '; original_text')
+      : 'Applicable code/dependency scope; evidence-v1:complete_fact_sources; post_failure_dense_cross';
+    const application: Application = { id: applicationId!, taskId: task.id, experienceId: selected.id,
+      revision: selected.revision, reason, createdAt: new Date().toISOString() };
+    if (!this.store.putFirstApplication(application)) return { experience: null, application: null, reasons: ['already_applied_one_experience'], ...(lookup && { skip: 'already_applied' }) };
     record(application);
-    return { application, experience: selected.experience, reasons: [application.reason], ...(compiled ? { notice: compiled.text } : {}) };
+    return { application, experience: selected, reasons: [application.reason], ...(compiled ? { notice: compiled.text } : {}) };
   }
   /** Process-local, read-only projection; no task, model, verification or database operation. */
   retrievalStatus(): RetrievalStatus { return this.retrievalRuntime.status(); }

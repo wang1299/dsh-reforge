@@ -1,11 +1,11 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, isAbsolute, resolve } from 'node:path';
+import { join, relative, isAbsolute, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { digest, redact, relativePath, shaSchema, verificationSchema, type TestRun, type Verification } from './domain.js';
 import { git, gitBytes, snapshot } from './repository.js';
-import { WorkspaceSnapshots, type WorkspaceVersion } from './workspace-snapshots.js';
+import { WorkspaceSnapshots, readTrackedWorkspace, type WorkspaceVersion } from './workspace-snapshots.js';
 
 export interface VerificationPolicy {
   trusted: boolean;
@@ -91,7 +91,7 @@ async function materialize(root: string, commit: string, target: string): Promis
     await writeFile(join(target, path), bytes);
   }
 }
-async function runPytest(python: string, args: string[], cwd: string, report: string, timeoutMs: number, signal?: AbortSignal): Promise<TestRun> {
+async function runPytest(python: string, args: string[], cwd: string, report: string, timeoutMs: number, signal?: AbortSignal, symptomsOnly = false): Promise<TestRun> {
   const start = Date.now();
   let timedOut = false;
   let output = '';
@@ -102,17 +102,90 @@ async function runPytest(python: string, args: string[], cwd: string, report: st
         ...Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(path|systemroot|windir|comspec|temp|tmp|pathext|virtual_env|appdata|localappdata|userprofile|home)$/i.test(key))),
         PYTHONPATH: cwd, PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1', PYTHONDONTWRITEBYTECODE: '1',
       },
-      signal,
+      // The reproduction needs only the JUnit file. Descendants must not keep Node's I/O pipes open.
+      stdio: symptomsOnly ? 'ignore' : 'pipe',
+      detached: symptomsOnly && process.platform !== 'win32',
+      signal: symptomsOnly ? undefined : signal,
     });
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs);
-    const append = (chunk: Buffer): void => { if (output.length < 8000) output += chunk.toString('utf8').slice(0, 8000 - output.length); };
-    child.stdout.on('data', append); child.stderr.on('data', append);
-    child.once('error', (error) => { clearTimeout(timer); reject(error); });
-    child.once('close', (code) => { clearTimeout(timer); resolveRun(code); });
+    let terminating = false;
+    const stopProbe = () => {
+      if (terminating || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
+      terminating = true;
+      const force = () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); };
+      if (process.platform === 'win32') {
+        const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/t', '/f'],
+          { windowsHide: true, shell: false, stdio: 'ignore', timeout: 2000, killSignal: 'SIGKILL' });
+        killer.once('error', force);
+        killer.once('close', code => { if (code !== 0) force(); });
+      } else {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch { force(); }
+      }
+    };
+    const timer = setTimeout(() => { timedOut = true; if (symptomsOnly) stopProbe(); else child.kill(); }, timeoutMs);
+    if (symptomsOnly) {
+      signal?.addEventListener('abort', stopProbe, { once: true });
+      if (signal?.aborted) stopProbe();
+    } else {
+      const append = (chunk: Buffer): void => { if (output.length < 8000) output += chunk.toString('utf8').slice(0, 8000 - output.length); };
+      child.stdout!.on('data', append); child.stderr!.on('data', append);
+    }
+    const settled = () => { clearTimeout(timer); signal?.removeEventListener('abort', stopProbe); };
+    child.once('error', (error) => { settled(); reject(error); });
+    child.once('close', (code) => { settled(); resolveRun(code); });
   });
+  if (symptomsOnly && (timedOut || signal?.aborted)) return parsePytest(null, '', Date.now() - start, timedOut, '');
   let xml = '';
-  try { xml = await readFile(report, 'utf8'); } catch { /* Missing report is not successful verification. */ }
+  try {
+    const stat = await lstat(report);
+    if (stat.isFile() && (!symptomsOnly || stat.nlink === 1 && stat.size <= 1024 * 1024)) xml = await readFile(report, 'utf8');
+  } catch { /* Missing report is not successful verification. */ }
   return parsePytest(exitCode, xml, Date.now() - start, timedOut, output);
+}
+
+const workspaceIdentity = (capture: ReturnType<typeof readTrackedWorkspace>): string =>
+  digest(JSON.stringify([capture.sourceHead, capture.dependencyDigest, capture.files.map(f => [f.path, f.mode, digest(f.bytes)])]));
+
+/** Owner-configured tests only. The returned witness keeps no test output or source text. */
+export async function reproduceForLookup(root: string, policy: VerificationPolicy, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!policy.trusted) throw new Error('Execution trust required');
+  const acceptance = await realpath(policy.acceptanceDir);
+  const repo = await realpath(root);
+  const outside = (path: string) => path === '..' || path.startsWith('..' + sep) || isAbsolute(path);
+  if (!outside(relative(repo, acceptance)) || !outside(relative(acceptance, repo)))
+    throw new Error('Independent tests must be outside the repository and cannot contain it');
+  const tests = await acceptanceFiles(acceptance);
+  if (!tests.some(f => /(?:^|\/)test_[^/]+\.py$/.test(f.path))) throw new Error('No independent acceptance tests');
+  const testsIdentity = digest(tests.map(f => f.path + ':' + digest(f.bytes)).join('\n'));
+  const workspace = readTrackedWorkspace(root);
+  const identity = workspaceIdentity(workspace);
+  const temp = await mkdtemp(join(tmpdir(), 'dsh-reforge-lookup-'));
+  try {
+    const code = join(temp, 'code'), suite = join(temp, 'acceptance'), config = join(temp, 'pytest.ini');
+    for (const [dir, files] of [[code, workspace.files], [suite, tests]] as const) {
+      for (const file of files) {
+        const target = join(dir, file.path);
+        await mkdir(resolve(target, '..'), { recursive: true });
+        await writeFile(target, file.bytes, { flag: 'wx' });
+      }
+    }
+    await writeFile(config, '[pytest]\n');
+    const base = await runPytest(policy.python, [suite, '-q', '-c', config, '--import-mode=importlib', '-p', 'no:cacheprovider'],
+      code, join(temp, 'report.xml'), policy.timeoutMs, signal, true);
+    if (passes(base)) return { reason: 'tests_passed' } as const;
+    if (!reproduces(base)) return { reason: 'reproduction_unavailable' } as const;
+    const failed = base.cases.filter(c => c.status === 'failed');
+    if (failed.length !== base.failures || base.cases.some(c => c.status === 'error')) return { reason: 'reproduction_unavailable' } as const;
+    const failedTests = [...new Set(failed.map(c => c.id.split('[')[0]!.split('::').at(-1)!)
+      .filter(name => /^test_[A-Za-z0-9_]{1,90}$/.test(name) && redact(name) === name))].slice(0, 8);
+    if (!failedTests.length) return { reason: 'reproduction_unavailable' } as const;
+    return { reason: 'reproduced', failedTests, stillCurrent: async () =>
+      await realpath(policy.acceptanceDir) === acceptance && await acceptanceDigest(acceptance) === testsIdentity
+        && workspaceIdentity(readTrackedWorkspace(root)) === identity } as const;
+  } finally {
+    // This path comes only from mkdtemp; it contains disposable copies and the JUnit output.
+    await rm(temp, { recursive: true, force: true });
+  }
 }
 export async function verifyRepair(
   root: string, taskId: string, baseCommit: string, fixCommit: string, policy: VerificationPolicy, signal?: AbortSignal,

@@ -139,6 +139,10 @@ export class Store {
   putVerification(v: Verification): void { this.db.prepare('INSERT INTO verifications VALUES(?,?)').run(v.id, JSON.stringify(verificationSchema.parse(v))); }
   verification(id: string): Verification | null { return this.parse(verificationSchema, this.db.prepare('SELECT body FROM verifications WHERE id=?').get(id)); }
   putApplication(v: Application): void { this.db.prepare('INSERT INTO applications VALUES(?,?)').run(v.id, JSON.stringify(applicationSchema.parse(v))); }
+  putFirstApplication(v: Application): boolean {
+    return this.db.prepare(`INSERT INTO applications SELECT ?,? WHERE NOT EXISTS
+      (SELECT 1 FROM applications WHERE json_extract(body,'$.taskId')=?)`).run(v.id, JSON.stringify(applicationSchema.parse(v)), v.taskId).changes === 1;
+  }
   application(id: string): Application | null { return this.parse(applicationSchema, this.db.prepare('SELECT body FROM applications WHERE id=?').get(id)); }
   applications(): Application[] { return this.db.prepare('SELECT body FROM applications').all().map((r) => applicationSchema.parse(JSON.parse(String(r.body)))); }
   feedback(): Feedback[] { return this.db.prepare('SELECT body FROM feedback ORDER BY rowid').all().map((r) => feedbackSchema.parse(JSON.parse(String(r.body)))); }
@@ -151,8 +155,8 @@ export class Store {
     this.db.prepare('INSERT INTO feedback VALUES(?,?,?)').run(v.id, v.applicationId, JSON.stringify(feedbackSchema.parse(v)));
     return true;
   }
-  event(id: string, taskId: string, createdAt: string, body: object): void {
-    this.db.prepare('INSERT OR IGNORE INTO events VALUES(?,?,?,?)').run(id, taskId, createdAt, JSON.stringify(body));
+  event(id: string, taskId: string, createdAt: string, body: object): boolean {
+    return this.db.prepare('INSERT OR IGNORE INTO events VALUES(?,?,?,?)').run(id, taskId, createdAt, JSON.stringify(body)).changes === 1;
   }
   events(taskId: string): unknown[] { return this.db.prepare('SELECT body FROM events WHERE task_id=? ORDER BY created_at').all(taskId).map((r) => JSON.parse(String(r.body)) as unknown); }
   boundedObservations(taskId: string): { observations: { id: string; createdAt: string; kind: string; tool?: string }[]; omitted: number } {
@@ -182,7 +186,9 @@ export class Store {
   }
   cleanEvidenceWithRetention(before: string): { removedEventSummaries: number; removedUnreferencedSources: number } {
     return this.transaction(() => {
-      const removedEventSummaries = Number(this.db.prepare('DELETE FROM events WHERE created_at < ?').run(before).changes);
+      const removedEventSummaries = Number(this.db.prepare(`DELETE FROM events WHERE created_at < ?
+        AND NOT (id = 'post-failure:' || task_id AND EXISTS
+          (SELECT 1 FROM tasks WHERE tasks.id=events.task_id AND json_extract(tasks.body,'$.state')='open'))`).run(before).changes);
       const removedUnreferencedSources = Number(this.db.prepare(`DELETE FROM evidence WHERE created_at < ?
         AND NOT EXISTS (SELECT 1 FROM fact_citations WHERE evidence_id=evidence.id)
         AND NOT EXISTS (SELECT 1 FROM learning_job_sources WHERE evidence_id=evidence.id)`).run(before).changes);

@@ -36,9 +36,13 @@ const exampleFiles = [
 ];
 const originalRequired = ['package.json', 'README.md', 'LICENSE', 'CHANGELOG.md', 'docs/installation.md', 'cordis.patch.yml',
   'dist/src/cli.js', 'dist/src/dsh.js', 'dist/src/client.js', 'dist/src/service.js'];
-export const requiredReleaseFiles = [...originalRequired, ...exampleFiles,
+const alpha3Required = [...originalRequired, ...exampleFiles,
   'dist/src/agent-context.js', 'dist/src/semantic-memory.js', 'dist/src/repair-agent.js', 'dist/src/dsh-adapter-repair.js',
   'dist/src/memory-review.js', 'dist/src/memory-revalidation.js'];
+const rankerFiles = ['scripts/candidate-memory-score.py', 'compat/retrieval-embedding/requirements.txt',
+  'compat/retrieval-embedding/requirements-win-py310.lock'];
+const frozenAlpha3Sha256 = '4ba59a34d84256e4e70e9055607f0206aa6a7138ec49f735fc3a6c6ff1f3123e';
+export const requiredReleaseFiles = [...alpha3Required, ...rankerFiles, 'dist/src/active-memory-ranker.js', 'dist/src/candidate-memory-ranking.js'];
 const allowed = (p: string): boolean => requiredReleaseFiles.includes(p) || /^dist\/src\/[a-z][a-z0-9-]*\.(?:js|d\.ts)$/.test(p);
 type RecordValue = Record<string, unknown>;
 
@@ -55,7 +59,7 @@ export function validateManifest(input: unknown, historicalFirstRelease = false)
   assert.equal(p.name, release.name); assert.equal(p.version, release.version); assert.equal(p.license, 'MIT');
   assert.deepEqual(p.bin, { 'dsh-reforge': './dist/src/cli.js' });
   assert.deepEqual(p.repository, { type: 'git', url: 'git+https://github.com/' + release.repository + '.git' });
-  assert.deepEqual(p.files, historicalFirstRelease ? baseFiles : [...baseFiles, ...exampleFiles]);
+  assert.deepEqual(p.files, historicalFirstRelease ? baseFiles : [...baseFiles, ...exampleFiles, ...rankerFiles]);
   assert.deepEqual(p.publishConfig, { registry: release.registry + '/', access: 'public', tag: 'alpha' });
   assert.equal((p.exports as RecordValue)['.'], './dist/src/dsh.js');
   assert.equal((p.exports as RecordValue)['./client'], './dist/src/client.js');
@@ -87,16 +91,22 @@ export async function auditArchive(file: string, historicalFirstRelease = false)
     } catch (error) { invalid ??= error; }
   } });
   if (invalid) throw invalid;
-  for (const p of historicalFirstRelease ? originalRequired : requiredReleaseFiles) assert.ok(files.has(p), 'Missing published file: ' + p);
   const buffer = await readFile(file);
+  const sha256 = createHash('sha256').update(buffer).digest('hex');
+  const frozenAlpha3 = sha256 === frozenAlpha3Sha256;
+  const required = historicalFirstRelease ? originalRequired : frozenAlpha3 ? alpha3Required : requiredReleaseFiles;
+  for (const p of required) assert.ok(files.has(p), 'Missing published file: ' + p);
   assert.ok(manifest); const metadata = JSON.parse(manifest.toString('utf8')) as RecordValue;
   if (historicalFirstRelease) {
     assert.equal(createHash('sha256').update(buffer).digest('hex'), firstPublishedArtifact.sha256, 'Historical exception requires the exact frozen first artifact');
     assert.equal(metadata.version, firstPublishedArtifact.version);
     assert.deepEqual(metadata.repository, { type: 'git', url: 'git+https://github.com/' + firstPublishedArtifact.repository + '.git' });
     validateManifest({ ...metadata, version: release.version, repository: { type: 'git', url: 'git+https://github.com/' + release.repository + '.git' } }, true);
+  } else if (frozenAlpha3) {
+    assert.ok(Array.isArray(metadata.files));
+    validateManifest({ ...metadata, files: [...metadata.files, ...rankerFiles] });
   } else validateManifest(metadata);
-  return { files: [...files].sort(), sha256: createHash('sha256').update(buffer).digest('hex'),
+  return { files: [...files].sort(), sha256,
     integrity: 'sha512-' + createHash('sha512').update(buffer).digest('base64'), shasum: createHash('sha1').update(buffer).digest('hex'), bytes: buffer.length };
 }
 

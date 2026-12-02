@@ -4,6 +4,27 @@
 
 `0.1.0-alpha.3` 支持可选 `memoryContext` 配置。所有者可按[上下文指南](agent-context.md)启用。首次使用可保留默认设置。
 
+## 源码版 · 在普通对话里复现失败后查经验
+
+从包含 ADR073 的源码构建并在对应 profile 安装后，在本机插件配置中填写可信仓库、用于运行 pytest 的 Python 和仓库外的独立验收目录。以下为 Windows 示例。已发布的 alpha.3 使用原有配置。
+
+```json
+{
+  "repoRoot": "D:/work/checkout",
+  "python": "D:/tools/python310/python.exe",
+  "acceptanceDir": "D:/work/checkout-acceptance",
+  "executionTrusted": true,
+  "shareWithModel": true,
+  "activeLookup": { "mode": "after-failure" }
+}
+```
+
+重新启动使用该配置的 DSH，在同一仓库会话里照常描述缺陷。Agent 可以先用日常测试工具复现问题，看到失败后再决定是否调用 `evolve_search_experience`。该工具在一次性工作区里独立运行你配置的验收测试，只在观察到失败用例时检索，返回最多一条带来源的经验。如果当前对话没有其他测试工具，也可以直接用它尝试复现。测试通过、收集出错或超时都会跳过检索。每项任务只允许一次复现查询。此设置独立于后台学习和付费提炼。测试会运行仓库及验收目录中的 Python 代码，应仅为你信任的仓库开启。
+
+默认查找使用 BM25 和已有反馈。按[本地模型配置](../compat/retrieval-embedding/README.md)添加 `activeLookup.ranker`，可使用本地多语言向量召回和 Cross-Encoder 重排。模型不可用时使用 BM25；模型判断证据不足时直接返回。适用范围与来源条件仍须通过。该功能取当前已跟踪的 Python 代码及受支持的依赖描述文件，沿用现有快照的 500 个文件 / 8 MiB 上限。
+
+运行 `npm run example:post-failure` 可在新建的合成仓库中体验库存修复，核对下一轮是否收到了经验以及最终验收结果。[完整案例与环境要求](../examples/post-failure/README.md)
+
 本发行版本为 `dsh-reforge@0.1.0-alpha.3`。包内示例、下载核对入口和历史版本见[发行说明](releases/v0.1.0-alpha.3.md)与[版本状态](release-status.md)。
 
 ## 版本选择
