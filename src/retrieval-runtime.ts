@@ -3,6 +3,7 @@ import { digest, redact } from './domain.js';
 import { prepareTextIndex } from './retrieval-index.js';
 import { rankText, retrievalPolicyDigest, retrievalTokens, type TextDocument, type TextMatch } from './retrieval.js';
 import type { ContextDecision } from './agent-context.js';
+import type { HybridShortlist } from './active-memory-ranker.js';
 
 export const retrievalRuntimePolicy = { version: 1, maxDocuments: 10000, maxTextBytes: 2 * 1024 * 1024,
   maxAttempts: 8, maxCandidates: 5, maxTerms: 6, maxTermLength: 32, maxProjectionBytes: 24 * 1024 } as const;
@@ -31,7 +32,7 @@ export interface RetrievalAttempt {
   candidates: CandidateExplanation[]; cache: CacheResult; generation: number;
   scopeChecks?: { snapshotPasses: number; conditionPathsChecked: number | null; lifetime: 'request' | 'per-experience' };
   context?: ContextDecision;
-  activeLookup?: { route: 'none' | 'neural' | 'bm25' | 'bm25_fallback'; reason: string; fallbackReason?: string };
+  activeLookup?: { route: 'none' | 'neural' | 'hybrid' | 'bm25' | 'bm25_fallback'; reason: string; fallbackReason?: string; shortlist?: HybridShortlist };
   timings: { qualificationMs: number; lookupMs: number; buildMs: number | null; queryMs: number; selectionMs: number; totalMs: number };
 }
 export interface RetrievalStatus {
