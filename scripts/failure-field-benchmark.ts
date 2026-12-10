@@ -14,7 +14,7 @@ for (let i = 0; i < 256; i++) {
   docs.push({ id, title: source.title, strategy: source.strategy });
   names.set(id, ['test_' + symptoms[i % symptoms.length] + '_in_batch_' + id]);
 }
-const queries = Array.from({ length: 24 }, (_, i) => ({
+const queries = Array.from({ length: symptoms.length }, (_, i) => ({
   summary: studySources[i % studySources.length]!.title,
   tests: ['test_' + symptoms[i % symptoms.length] + '_with_retries'],
 }));
@@ -38,7 +38,7 @@ function summarize(times: number[]) {
   return { p50Ms: times[Math.ceil(times.length * 0.5) - 1], p95Ms: times[Math.ceil(times.length * 0.95) - 1] };
 }
 const rebuild: number[] = [], warm: number[] = [];
-for (let round = 0; round < 8; round++) {
+for (let round = 0; round < 32; round++) {
   const order = round % 2 ? [indexed, baseline] : [baseline, indexed];
   for (const ranker of order) (ranker === indexed ? warm : rebuild).push(...measure(ranker));
 }

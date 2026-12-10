@@ -8,7 +8,7 @@ import { gitBytes } from '../src/repository.js';
 import { EvolveService, type ActiveLookupPolicy } from '../src/service.js';
 import { Store } from '../src/store.js';
 import { reproduceForLookup, type VerificationPolicy } from '../src/verification.js';
-import { fixture } from './fixture.js';
+import { citeFact, fixture } from './fixture.js';
 import { verifiedRetrievalFixture } from './retrieval-fixture.js';
 
 function policy(acceptanceDir: string): VerificationPolicy {
@@ -171,4 +171,33 @@ test('local inference failure falls back after reproduction and respects origina
     assert.equal((await lookup('Repair another issue')).notice, '');
     assert.equal(f.store.applications().length, 1); assert.equal(f.store.extraction.grants().length, 0);
   } finally { f.store.close(); }
+});
+
+test('ordinary lookup scores fields from verified source baselines and respects the same lexical admission', { timeout: 120000 }, async () => {
+  const f = await fixture(), store = new Store(':memory:');
+  try {
+    const service = new EvolveService(store, f.repo, policy(f.acceptance), false, undefined, true, false,
+      undefined, undefined, { mode: 'after-failure', lexical: 'failure-fields' });
+    const testFile = join(f.acceptance, 'test_acceptance.py'), template = await readFile(testFile, 'utf8');
+    const fact = 'The balance changed after a failed transaction.';
+    const sources = ['retry atomic', 'retry receipt'].map((label) => {
+      const task = service.begin(randomUUID(), 'Repair transaction ' + label);
+      const evidence = service.correction(task.id, fact);
+      return service.propose(task.id, { title: 'transaction rollback ' + label, strategy: 'Restore the previous balance.',
+        observedFacts: [fact], inferences: [], recommendations: [], requiredFiles: ['contract.py'] }, [citeFact(evidence, fact)]);
+    });
+    await f.fix();
+    for (const [i, source] of sources.entries()) {
+      await writeFile(testFile, template.replace('test_exception_rolls_back', i === 0 ? 'test_atomic_update' : 'test_receipt_update'));
+      assert.equal((await service.verify(source.id)).status, 'source_verified');
+      service.finish(source.sourceTaskId);
+    }
+    await writeFile(join(f.repo, 'ledger.py'), gitBytes(f.repo, ['show', f.base + ':ledger.py']));
+    const task = service.begin(randomUUID(), 'Fix transaction rollback retry atomic');
+    const reply = await service.searchAfterFailure(task.id, task.sessionId, signal());
+    assert.equal(reply.route, 'failure-fields');
+    assert.equal(reply.reason, 'provided');
+    assert.equal(store.applications()[0]?.experienceId, sources[1]!.id);
+    assert.equal(service.retrievalStatus().attempts[0]?.activeLookup?.fieldFusionApplied, true);
+  } finally { store.close(); }
 });

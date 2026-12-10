@@ -25,6 +25,8 @@ test('missing or non-discriminating evidence retains the baseline without partia
   assert.equal(scoreFailureFields('batch', [], candidates, source), null);
   assert.equal(scoreFailureFields('batch', ['test_partial_delivery'], candidates, new Map([['partial', ['test_partial_delivery']]])), null);
   assert.equal(scoreFailureFields('batch', ['test_partial_delivery'], candidates.slice(1), source), null);
+  const shared = new Map([['atomic', ['test_retry_atomic']], ['partial', ['test_retry_preserves_previously_acknowledged_items']]]);
+  assert.equal(scoreFailureFields('batch', ['test_new_scheduler_retry'], candidates, shared), null);
 });
 
 test('failure fields and the neural ranker are mutually exclusive', () => {

@@ -1,6 +1,6 @@
 import { digest } from './domain.js';
 import { prepareTextIndex } from './retrieval-index.js';
-import { rankText, type TextDocument, type TextMatch } from './retrieval.js';
+import { rankText, retrievalTokens, type TextDocument, type TextMatch } from './retrieval.js';
 
 // TypeScript adaptation of ExpeRepair's retrieve_examples_with_weights (MIT).
 // Source and attribution are documented in ADR075 and LICENSE.
@@ -21,9 +21,19 @@ export function testNameTerms(names: readonly string[]): string {
 type FieldIndex = Pick<ReturnType<typeof prepareTextIndex>, 'rank'>;
 const rebuiltIndex = (docs: TextDocument[]): FieldIndex => ({ rank: query => rankText(query, docs) });
 
+function buildPair(docs: TextDocument[], failureDocs: TextDocument[], index: (rows: TextDocument[]) => FieldIndex) {
+  const counts = new Map<string, number>();
+  for (const doc of failureDocs) {
+    for (const term of new Set(retrievalTokens(doc.strategy))) counts.set(term, (counts.get(term) ?? 0) + 1);
+  }
+  // A token shared by every candidate can only separate records by length or repetition.
+  const distinguishing = new Set([...counts].filter(([, n]) => n < docs.length).map(([term]) => term));
+  return { task: index(docs), failure: index(failureDocs), distinguishing };
+}
+
 /** Only rerank records already admitted by the lexical and evidence gates. */
 export class FailureFieldRanker {
-  private previous?: { key: string; failure: FieldIndex; task: FieldIndex };
+  private previous?: { key: string } & ReturnType<typeof buildPair>;
 
   constructor(private readonly reuse = true) {}
 
@@ -44,14 +54,16 @@ export class FailureFieldRanker {
     if (this.reuse && docs.length <= 1024 && textBytes <= 512 * 1024) {
       const key = digest(JSON.stringify(docs.map(({ id, title, strategy }, i) => [id, title, strategy, failureDocs[i]!.strategy])));
       if (this.previous?.key !== key) {
-        this.previous = { key, failure: prepareTextIndex(failureDocs), task: prepareTextIndex(docs) };
+        this.previous = { key, ...buildPair(docs, failureDocs, prepareTextIndex) };
       }
       pair = this.previous;
     } else {
       this.previous = undefined;
-      pair = { failure: rebuiltIndex(failureDocs), task: rebuiltIndex(docs) };
+      pair = buildPair(docs, failureDocs, rebuiltIndex);
     }
-    const failure = normalizedScores(pair.failure.rank(testNameTerms(failedTests)));
+    const symptoms = testNameTerms(failedTests);
+    if (!retrievalTokens(symptoms).some(term => pair.distinguishing.has(term))) return null;
+    const failure = normalizedScores(pair.failure.rank(symptoms));
     if (!failure.size) return null;
     const task = normalizedScores(pair.task.rank(summary));
     return new Map(docs.map(({ id }) => [id, 0.9 * failure.get(id)! + 0.1 * (task.get(id) ?? 0)]));
