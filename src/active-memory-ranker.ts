@@ -2,19 +2,21 @@ import { spawn } from 'node:child_process';
 import { dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { localCrossGate, selectCandidate } from './candidate-memory-ranking.js';
+import { hybridCrossDecision, localCrossGate, selectCandidate } from './candidate-memory-ranking.js';
 
 const absolutePath = z.string().min(1).max(4096).refine(path => isAbsolute(path) && !path.includes('\0'));
 export const activeRankerConfigSchema = z.object({
   python: absolutePath,
   modelDir: absolutePath,
   timeoutMs: z.number().int().min(100).max(30000).optional(),
+  recall: z.literal('hybrid').optional(),
 }).strict();
 export type ActiveRankerConfig = z.infer<typeof activeRankerConfigSchema>;
 export interface ActiveRankCandidate { id: string; text: string }
+export interface HybridShortlist { lexical: number; dense: number; overlap: number; union: number }
 export type ActiveRankResult =
-  | { kind: 'selected'; id: string }
-  | { kind: 'abstained'; reason: 'ambiguous' | 'low_score' }
+  | { kind: 'selected'; id: string; shortlist?: HybridShortlist }
+  | { kind: 'abstained'; reason: 'ambiguous' | 'low_score'; shortlist?: HybridShortlist }
   | { kind: 'aborted' }
   | { kind: 'unavailable'; reason: 'configuration' | 'capacity' | 'runtime' | 'timeout' | 'invalid_scores' | 'busy' };
 
@@ -25,19 +27,22 @@ const maxOutputBytes = 8192;
 let busy = false;
 
 export async function rankActiveMemory(config: ActiveRankerConfig, query: string, candidates: readonly ActiveRankCandidate[],
-  signal?: AbortSignal): Promise<ActiveRankResult> {
+  signal?: AbortSignal, lexicalIds?: readonly string[]): Promise<ActiveRankResult> {
   if (signal?.aborted) return { kind: 'aborted' };
   if (!activeRankerConfigSchema.safeParse(config).success) return { kind: 'unavailable', reason: 'configuration' };
+  if ((config.recall === 'hybrid') !== (lexicalIds !== undefined)) return { kind: 'unavailable', reason: 'configuration' };
   if (busy) return { kind: 'unavailable', reason: 'busy' };
   if (!query.trim() || query.length > 1000 || !candidates.length || candidates.length > 12
     || candidates.some(c => !c.id || c.id.length > 96 || !c.text.trim() || c.text.length > maxInputBytes)
-    || new Set(candidates.map(c => c.id)).size !== candidates.length) return { kind: 'unavailable', reason: 'capacity' };
+    || new Set(candidates.map(c => c.id)).size !== candidates.length
+    || (lexicalIds && (lexicalIds.length > 3 || new Set(lexicalIds).size !== lexicalIds.length
+      || lexicalIds.some(id => !candidates.some(c => c.id === id))))) return { kind: 'unavailable', reason: 'capacity' };
   // Send exactly two qualified fields per document, even if the caller holds a richer object.
-  const input = JSON.stringify({ query, candidates: candidates.map(({ id, text }) => ({ id, text })) });
+  const input = JSON.stringify({ query, candidates: candidates.map(({ id, text }) => ({ id, text })), ...(lexicalIds && { lexicalIds }) });
   if (Buffer.byteLength(input) > maxInputBytes) return { kind: 'unavailable', reason: 'capacity' };
   busy = true;
   try {
-    return await runWorker(config, input, candidates.map(c => c.id), signal);
+    return await runWorker(config, input, candidates.map(c => c.id), signal, lexicalIds);
   } catch {
     return { kind: 'unavailable', reason: 'runtime' };
   } finally {
@@ -45,7 +50,7 @@ export async function rankActiveMemory(config: ActiveRankerConfig, query: string
   }
 }
 
-function runWorker(config: ActiveRankerConfig, input: string, ids: string[], signal?: AbortSignal): Promise<ActiveRankResult> {
+function runWorker(config: ActiveRankerConfig, input: string, ids: string[], signal?: AbortSignal, lexicalIds?: readonly string[]): Promise<ActiveRankResult> {
   return new Promise(resolve => {
     const env: NodeJS.ProcessEnv = { TOKENIZERS_PARALLELISM: 'false', HF_HUB_OFFLINE: '1', OPENBLAS_NUM_THREADS: '1' };
     for (const key of ['SystemRoot', 'WINDIR']) if (process.env[key]) env[key] = process.env[key];
@@ -79,6 +84,13 @@ function runWorker(config: ActiveRankerConfig, input: string, ids: string[], sig
       if (code !== 0) return resolve({ kind: 'unavailable', reason: 'runtime' });
       try {
         const output = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (lexicalIds) {
+          const hybrid = hybridCrossDecision(output?.rows, output?.denseIds, lexicalIds, ids);
+          if (!hybrid) return resolve({ kind: 'unavailable', reason: 'invalid_scores' });
+          const { decision, shortlist } = hybrid;
+          return resolve(decision.reason === 'provided' ? { kind: 'selected', id: decision.id, shortlist }
+            : { kind: 'abstained', reason: decision.reason, shortlist });
+        }
         const decision = selectCandidate(output?.rows, ids, 'cross', localCrossGate);
         if (decision.reason === 'provided') return resolve({ kind: 'selected', id: decision.id });
         if (decision.reason !== 'invalid_scores') return resolve({ kind: 'abstained', reason: decision.reason });

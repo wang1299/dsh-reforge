@@ -21,7 +21,9 @@
 
 重新启动使用该配置的 DSH，在同一仓库会话里照常描述缺陷。Agent 可以先用日常测试工具复现问题，看到失败后再决定是否调用 `evolve_search_experience`。该工具在一次性工作区里独立运行你配置的验收测试，只在观察到失败用例时检索，返回最多一条带来源的经验。如果当前对话没有其他测试工具，也可以直接用它尝试复现。测试通过、收集出错或超时都会跳过检索。每项任务只允许一次复现查询。此设置独立于后台学习和付费提炼。测试会运行仓库及验收目录中的 Python 代码，应仅为你信任的仓库开启。
 
-默认查找使用 BM25 和已有反馈。按[本地模型配置](../compat/retrieval-embedding/README.md)添加 `activeLookup.ranker`，可使用本地多语言向量召回和 Cross-Encoder 重排。模型不可用时使用 BM25；模型判断证据不足时直接返回。适用范围与来源条件仍须通过。该功能取当前已跟踪的 Python 代码及受支持的依赖描述文件，沿用现有快照的 500 个文件 / 8 MiB 上限。
+默认查找使用 BM25 和已有反馈。按[本地模型配置](../compat/retrieval-embedding/README.md)添加 `activeLookup.ranker`，可使用本地多语言向量召回和 Cross-Encoder 重排。再设 `ranker.recall: "hybrid"` 可启用双路召回，BM25 和向量最多各取三条，合并去重后重排。模型不可用时回退到 BM25，重排置信度不足时跳过推荐。适用范围与来源条件仍须通过。该功能取当前已跟踪的 Python 代码及受支持的依赖描述文件，沿用现有快照的 500 个文件 / 8 MiB 上限。
+
+在包含 [ADR075](decisions/075-failure-field-retrieval.md) 的源码版本中，可将上面的 `activeLookup` 改为 `{ "mode": "after-failure", "lexical": "failure-fields" }`。该模式使用本地 BM25，分别比较任务描述和当前、历史修复的失败测试名。如果候选之间的失败证据不能区分，使用原有文本排序。配置时在 `lexical` 和 `ranker` 中选一项，经验页可查看实际排序方式。[排序耗时与六题修复对照](evaluation/failure-fields.md)
 
 运行 `npm run example:post-failure` 可在新建的合成仓库中体验库存修复，核对下一轮是否收到了经验以及最终验收结果。[完整案例与环境要求](../examples/post-failure/README.md)
 

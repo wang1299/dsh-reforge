@@ -37,10 +37,10 @@ class Model:
         ort.disable_telemetry_events()
         self.session = ort.InferenceSession(model, sess_options=options, providers=["CPUExecutionProvider"])
 
-    def predict(self, texts):
+    def predict(self, texts, max_tokens=128):
         import numpy as np
         batch = self.tokenizer.encode_batch(texts)
-        if max(len(item.ids) for item in batch) > 128:
+        if max(len(item.ids) for item in batch) > max_tokens:
             raise ValueError("Over-length input")
         fields = {"input_ids": "ids", "attention_mask": "attention_mask", "token_type_ids": "type_ids"}
         feed = {entry.name: np.array([getattr(item, fields[entry.name]) for item in batch], dtype=np.int64)
@@ -60,21 +60,26 @@ class Ranker:
         self.dense = Model(*[checked(dense_dir / f["path"], f["bytes"], f["sha256"]) for f in dense["files"][:2]], "<pad>")
         self.cross = Model(*[checked(cross_dir / name, size, sha) for name, (size, sha) in CROSS_FILES.items()], "<pad>")
 
-    def embed(self, texts):
+    def embed(self, texts, max_tokens=128):
         import numpy as np
-        hidden, mask = self.dense.predict(texts)
+        hidden, mask = self.dense.predict(texts, max_tokens)
         if hidden.ndim != 3 or hidden.shape[-1] != 384:
             raise ValueError("Invalid dense output")
         weights = mask[..., None].astype(np.float32)
         vec = (hidden * weights).sum(axis=1) / weights.sum(axis=1)
         return vec / np.linalg.norm(vec, axis=1, keepdims=True)
 
-    def rank(self, query, docs, vectors):
+    def rank(self, query, docs, vectors, lexical_ids=None):
         start = time.perf_counter()
-        similarities = vectors @ self.embed([query])[0]
-        order = sorted(range(len(docs)), key=lambda i: (-float(similarities[i]), docs[i]["id"]))[:3]
+        max_tokens = 128 if lexical_ids is None else 256
+        similarities = vectors @ self.embed([query], max_tokens)[0]
+        dense_order = sorted(range(len(docs)), key=lambda i: (-float(similarities[i]), docs[i]["id"]))[:3]
+        order = dense_order
+        if lexical_ids is not None:
+            by_id = {doc["id"]: i for i, doc in enumerate(docs)}
+            order = list(dict.fromkeys(dense_order + [by_id[id_] for id_ in lexical_ids]))
         middle = time.perf_counter()
-        logits, _ = self.cross.predict([(query, docs[i]["text"]) for i in order])
+        logits, _ = self.cross.predict([(query, docs[i]["text"]) for i in order], max_tokens)
         end = time.perf_counter()
         if logits.shape != (len(order), 1):
             raise ValueError("Expected one relevance logit per pair")
@@ -82,7 +87,10 @@ class Ranker:
                 for j, i in enumerate(order)]
         if not all(math.isfinite(r[k]) for r in rows for k in ("dense", "cross")):
             raise ValueError("Invalid scores")
-        return {"rows": rows, "denseMs": round(1000 * (middle-start), 3), "rerankMs": round(1000 * (end-middle), 3)}
+        result = {"rows": rows, "denseMs": round(1000 * (middle-start), 3), "rerankMs": round(1000 * (end-middle), 3)}
+        if lexical_ids is not None:
+            result["denseIds"] = [docs[i]["id"] for i in dense_order]
+        return result
 
 
 def main():
@@ -107,8 +115,16 @@ def main():
             raise ValueError("Invalid ranking documents")
         if len({d["id"] for d in docs}) != len(docs):
             raise ValueError("Duplicate ranking documents")
+        lexical_ids = None
+        if "lexicalIds" in request:
+            lexical_ids = request["lexicalIds"]
+            if sys.argv[1] != "live-rank" or not isinstance(lexical_ids, list) or len(lexical_ids) > 3 \
+                    or not all(isinstance(id_, str) for id_ in lexical_ids) \
+                    or len(set(lexical_ids)) != len(lexical_ids) or not set(lexical_ids) <= {d["id"] for d in docs}:
+                raise ValueError("Invalid lexical shortlist")
         model = Ranker(dense_dir, cross_dir)
-        result = model.rank(query, docs, model.embed([d["text"] for d in docs]))
+        max_tokens = 128 if lexical_ids is None else 256
+        result = model.rank(query, docs, model.embed([d["text"] for d in docs], max_tokens), lexical_ids)
         print(json.dumps(result))
         return
     model = Ranker(dense_dir, cross_dir)
