@@ -7,6 +7,7 @@ import { candidateSchema, digest, feedbackSchema, idSchema, redact, textSchema, 
   type Application, type Candidate, type Evidence, type Experience, type Feedback, type Scope, type Task } from './domain.js';
 import { boundedFailedTests, reproduceForLookup, verifyRepair, verifyWorkspaceRepair, type VerificationPolicy } from './verification.js';
 import { FailureFieldRanker, testNameTerms } from './failure-fields.js';
+import { approvedRepairExample, type RepairApproval } from './repair-demonstration.js';
 import { rankActiveMemory, type ActiveRankerConfig, type HybridShortlist } from './active-memory-ranker.js';
 import { AutomaticLearning } from './automatic-learning.js';
 import { retrievalPolicy, type TextMatch } from './retrieval.js';
@@ -21,7 +22,7 @@ import { OwnerTaskInput } from './owner-task-input.js';
 import { assertOrdinaryVerificationAllowed } from './memory-revalidation.js';
 
 type SelectionMode = 'evidence-v1' | 'feedback-v1' | 'bm25-v1';
-export interface ActiveLookupPolicy { mode: 'after-failure'; lexical?: 'failure-fields'; ranker?: ActiveRankerConfig }
+export interface ActiveLookupPolicy { mode: 'after-failure'; lexical?: 'failure-fields'; ranker?: ActiveRankerConfig; approvedRepairExamples?: RepairApproval[] }
 type LookupRoute = 'neural' | 'hybrid' | 'bm25' | 'bm25_fallback' | 'failure-fields';
 interface LookupSelection {
   query: string; route: LookupRoute; fallbackReason?: string; pool?: string;
@@ -417,8 +418,11 @@ export class EvolveService {
     let selected = ownerReason ? undefined : originalTop;
     if (ownerReason && originalTop) reasons.push(originalTop.id + ':' + ownerReason);
     const applicationId = selected ? randomUUID() : null;
+    const approvals = lookup && this.activeLookup?.approvedRepairExamples;
+    const repairExample = selected?.verificationId && approvals?.length
+      ? approvedRepairExample(selected, this.store.verification(selected.verificationId), approvals) : undefined;
     const compiled = selected && contextPolicy ? compileAgentContext({ experience: selected,
-      citations: this.provenance(selected).citations, applicationId: applicationId!, query, policy: contextPolicy }) : null;
+      citations: this.provenance(selected).citations, applicationId: applicationId!, query, policy: contextPolicy, repairExample }) : null;
     const contextReason = compiled && compiled.decision.status !== 'provided'
       ? compiled.decision.status === 'mandatory_over_budget' ? 'context_budget_exceeded' : 'context_invalid_source' : null;
     if (contextReason && originalTop) { reasons.push(originalTop.id + ':' + contextReason); selected = undefined; }
