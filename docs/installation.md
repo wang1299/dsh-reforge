@@ -23,7 +23,7 @@
 
 默认查找使用 BM25 和已有反馈。按[本地模型配置](../compat/retrieval-embedding/README.md)添加 `activeLookup.ranker`，可使用本地多语言向量召回和 Cross-Encoder 重排。再设 `ranker.recall: "hybrid"` 可启用双路召回，BM25 和向量最多各取三条，合并去重后重排。模型不可用时回退到 BM25，重排置信度不足时跳过推荐。适用范围与来源条件仍须通过。该功能取当前已跟踪的 Python 代码及受支持的依赖描述文件，沿用现有快照的 500 个文件 / 8 MiB 上限。
 
-在包含 [ADR075](decisions/075-failure-field-retrieval.md) 的源码版本中，可将上面的 `activeLookup` 改为 `{ "mode": "after-failure", "lexical": "failure-fields" }`。该模式使用本地 BM25，分别比较任务描述和当前、历史修复的失败测试名。如果候选之间的失败证据不能区分，使用原有文本排序。配置时在 `lexical` 和 `ranker` 中选一项，经验页可查看实际排序方式。
+在包含 [ADR075](decisions/075-failure-field-retrieval.md) 的源码版本中，可将上面的 `activeLookup` 改为 `{ "mode": "after-failure", "lexical": "failure-fields" }`。该模式使用本地 BM25，分别比较任务描述和当前、历史修复的失败测试名。如果候选之间的失败证据不能区分，使用原有文本排序。配置时在 `lexical` 和 `ranker` 中选一项，经验页可查看实际排序方式。[排序耗时与六题修复对照](evaluation/failure-fields.md)
 
 运行 `npm run example:post-failure` 可在新建的合成仓库中体验库存修复，核对下一轮是否收到了经验以及最终验收结果。[完整案例与环境要求](../examples/post-failure/README.md)
 
