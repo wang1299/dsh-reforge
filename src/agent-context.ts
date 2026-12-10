@@ -22,7 +22,7 @@ export function legacyExperienceNotice(experience: Experience | null, applicatio
 }
 
 /** Pure extractive planner. The caller must freshly qualify repository/source/owner conditions first. */
-export interface AgentContextInput { experience: Experience; citations: FactCitation[]; applicationId: string; query: string; policy: MemoryContextPolicy; allowedFacts?: number[] }
+export interface AgentContextInput { experience: Experience; citations: FactCitation[]; applicationId: string; query: string; policy: MemoryContextPolicy; allowedFacts?: number[]; repairExample?: string | undefined }
 export function compileAgentContext(input: AgentContextInput, algorithm: ContextPacking = 'mmr-density') {
   const policy = memoryContextSchema.parse(input.policy);
   z.enum(['mmr-density', 'source-order', 'relevance-density']).parse(algorithm);
@@ -41,8 +41,8 @@ export function compileAgentContext(input: AgentContextInput, algorithm: Context
     sourceTaskId: e.sourceTaskId, verificationId: e.verificationId, title: e.title, strategy: e.strategy,
     applicability: { ...e.scope, requiredFiles: Object.fromEntries(Object.entries(e.scope.requiredFiles).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) },
     evidenceBoundary: 'Citations bind source records; they do not establish semantic truth or future-task benefit.' };
-  const render = (indices: number[]) => prefix + JSON.stringify({ ...required, observedFacts: indices.map(i => facts[i]!) });
-  decision.mandatoryBytes = bytes(render([])); decision.fullBytes = bytes(render(facts.map(f => f.index)));
+  const render = (indices: number[], repairExample?: string) => prefix + JSON.stringify({ ...required, observedFacts: indices.map(i => facts[i]!), ...(repairExample && { repairExample }) });
+  decision.mandatoryBytes = bytes(render([])); decision.fullBytes = bytes(render(facts.map(f => f.index), input.repairExample));
   if (decision.mandatoryBytes > policy.maxNoticeBytes) { decision.status = 'mandatory_over_budget'; return { text: '', decision }; }
   const query = new Set(retrievalTokens(input.query)), tokens = facts.map(f => new Set(retrievalTokens(f.text)));
   const canonical = new Set<string>(), reasons = new Map<number, ContextOmission>();
@@ -69,7 +69,9 @@ export function compileAgentContext(input: AgentContextInput, algorithm: Context
     }
     if (!best) break; selected.push(best.index);
   }
-  const text = render(selected); decision.status = 'provided'; decision.providedBytes = bytes(text); decision.includedFacts = selected;
+  const withExample = render(selected, input.repairExample);
+  const text = bytes(withExample) <= policy.maxNoticeBytes ? withExample : render(selected);
+  decision.status = 'provided'; decision.providedBytes = bytes(text); decision.includedFacts = selected;
   decision.omittedFacts = facts.filter(f => !selected.includes(f.index)).map(f => ({ index: f.index,
     reason: reasons.get(f.index) ?? (bytes(render([...selected, f.index])) > policy.maxNoticeBytes ? 'budget' : 'redundant') }));
   if (decision.providedBytes > policy.maxNoticeBytes) throw new Error('Context planner exceeded its byte contract');

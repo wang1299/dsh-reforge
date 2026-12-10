@@ -9,6 +9,7 @@ import { extractionPolicySchema } from './extraction-domain.js';
 import { legacyConfigEnvironment } from './legacy.js';
 import { memoryContextSchema } from './agent-context.js';
 import { activeRankerConfigSchema } from './active-memory-ranker.js';
+import { repairApprovalsSchema } from './repair-demonstration.js';
 
 export const configSchema = z.object({
   repoRoot: z.string().min(1), dataDir: z.string().min(1).optional(),
@@ -18,7 +19,7 @@ export const configSchema = z.object({
   extraction: extractionPolicySchema.optional(),
   memoryContext: memoryContextSchema.optional(),
   activeLookup: z.object({ mode: z.literal('after-failure'), lexical: z.literal('failure-fields').optional(),
-    ranker: activeRankerConfigSchema.optional() }).strict().refine(c => !(c.lexical && c.ranker),
+    ranker: activeRankerConfigSchema.optional(), approvedRepairExamples: repairApprovalsSchema.optional() }).strict().refine(c => !(c.lexical && c.ranker),
     'Select one after-failure retrieval policy').optional(),
   acceptanceDir: z.string().min(1).optional(), python: z.string().min(1).default('python'),
   regressionPath: z.string().min(1).default('tests'), timeoutMs: z.number().int().min(100).max(120000).default(15000),

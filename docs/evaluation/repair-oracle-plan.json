@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "model": "Qwen2.5-Coder-3B-Instruct",
+  "protocol": "The preselected historical record is the only enabled source in a fresh synthetic trial. Null means no applicable record. Keep the original prompt, token caps, submit_patch, two-attempt limit and independent acceptance tests. Compare to archived paired automatic trials, checking per-call digests and actual delivered source.",
+  "sources": {
+    "preferences_patch": "mapping",
+    "role_batch": "mapping",
+    "outbox_receipt": "delivery",
+    "delivery_batch": "delivery",
+    "nullable_deadline": "nullable",
+    "required_deadline": null
+  }
+}
