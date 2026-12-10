@@ -145,6 +145,12 @@ async function runPytest(python: string, args: string[], cwd: string, report: st
 const workspaceIdentity = (capture: ReturnType<typeof readTrackedWorkspace>): string =>
   digest(JSON.stringify([capture.sourceHead, capture.dependencyDigest, capture.files.map(f => [f.path, f.mode, digest(f.bytes)])]));
 
+export function boundedFailedTests(run: TestRun): string[] {
+  return [...new Set(run.cases.filter(c => c.status === 'failed')
+    .map(c => c.id.split('[')[0]!.split('::').at(-1)!)
+    .filter(name => /^test_[A-Za-z0-9_]{1,90}$/.test(name) && redact(name) === name))].slice(0, 8);
+}
+
 /** Owner-configured tests only. The returned witness keeps no test output or source text. */
 export async function reproduceForLookup(root: string, policy: VerificationPolicy, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -176,8 +182,7 @@ export async function reproduceForLookup(root: string, policy: VerificationPolic
     if (!reproduces(base)) return { reason: 'reproduction_unavailable' } as const;
     const failed = base.cases.filter(c => c.status === 'failed');
     if (failed.length !== base.failures || base.cases.some(c => c.status === 'error')) return { reason: 'reproduction_unavailable' } as const;
-    const failedTests = [...new Set(failed.map(c => c.id.split('[')[0]!.split('::').at(-1)!)
-      .filter(name => /^test_[A-Za-z0-9_]{1,90}$/.test(name) && redact(name) === name))].slice(0, 8);
+    const failedTests = boundedFailedTests(base);
     if (!failedTests.length) return { reason: 'reproduction_unavailable' } as const;
     return { reason: 'reproduced', failedTests, stillCurrent: async () =>
       await realpath(policy.acceptanceDir) === acceptance && await acceptanceDigest(acceptance) === testsIdentity

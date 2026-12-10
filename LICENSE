@@ -2,6 +2,10 @@ MIT License
 
 Copyright (c) 2026 DSH-Reforge contributors
 
+The per-field normalization and fusion in src/failure-fields.ts is adapted
+from ExpeRepair under the same MIT license.
+Copyright (c) 2025 Fangwen Mu, Junjie Wang, Lin Shi, Song Wang, Shoubin Li, Qing Wang
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
