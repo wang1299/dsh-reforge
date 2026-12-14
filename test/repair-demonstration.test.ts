@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { digest } from '../src/domain.js';
 import { compileAgentContext } from '../src/agent-context.js';
-import { approvedRepairExample, repairApprovalsSchema } from '../src/repair-demonstration.js';
+import { approvedRepairExample, compileRepairContext, repairApprovalsSchema } from '../src/repair-demonstration.js';
 import { syntheticContextInput } from './context-fixture.js';
 
 const input = syntheticContextInput(['transaction rollback']);
@@ -35,10 +35,13 @@ test('omit non-source, partial, redacted or multiple hunks even when their exact
 test('the full paired example fits atomically after selected facts including JSON escaping', () => {
   const repairExample = approvedRepairExample(experience, proof, approvals)!;
   const baseline = compileAgentContext(input);
-  const expanded = compileAgentContext({ ...input, repairExample });
+  const expanded = compileRepairContext({ ...input, repairExample });
+  assert.deepEqual(compileRepairContext(input), baseline);
+  assert.equal(expanded.decision.providedBytes, Buffer.byteLength(expanded.text));
+  assert.equal(expanded.decision.fullBytes - baseline.decision.fullBytes, Buffer.byteLength(expanded.text) - Buffer.byteLength(baseline.text));
   assert.equal(JSON.parse(expanded.text.split('\n')[1]!).repairExample, repairExample);
   assert.deepEqual(expanded.decision.includedFacts, baseline.decision.includedFacts);
   const budget = { ...input.policy, maxNoticeBytes: Buffer.byteLength(expanded.text) };
-  assert.equal(compileAgentContext({ ...input, repairExample, policy: budget }).text, expanded.text);
-  assert.equal(compileAgentContext({ ...input, repairExample, policy: { ...budget, maxNoticeBytes: budget.maxNoticeBytes - 1 } }).text, baseline.text);
+  assert.equal(compileRepairContext({ ...input, repairExample, policy: budget }).text, expanded.text);
+  assert.equal(compileRepairContext({ ...input, repairExample, policy: { ...budget, maxNoticeBytes: budget.maxNoticeBytes - 1 } }).text, baseline.text);
 });

@@ -7,14 +7,14 @@ import { candidateSchema, digest, feedbackSchema, idSchema, redact, textSchema, 
   type Application, type Candidate, type Evidence, type Experience, type Feedback, type Scope, type Task } from './domain.js';
 import { boundedFailedTests, reproduceForLookup, verifyRepair, verifyWorkspaceRepair, type VerificationPolicy } from './verification.js';
 import { FailureFieldRanker, testNameTerms } from './failure-fields.js';
-import { approvedRepairExample, type RepairApproval } from './repair-demonstration.js';
+import { approvedRepairExample, compileRepairContext, type RepairApproval } from './repair-demonstration.js';
 import { PendingWindow, reviewCoverage, type CoverageJudge, type Rule } from './repair-memory.js';
 import { rankActiveMemory, type ActiveRankerConfig, type HybridShortlist } from './active-memory-ranker.js';
 import { AutomaticLearning } from './automatic-learning.js';
 import { retrievalPolicy, type TextMatch } from './retrieval.js';
 import { RetrievalRuntime, explanationTerms, type CandidateExplanation, type CandidateReason, type RetrievalStatus } from './retrieval-runtime.js';
 import { contextKey, feedbackMemory, rankFeedback, type ContextEvidence } from './feedback-retrieval.js';
-import { compileAgentContext, legacyExperienceNotice, memoryContextSchema, type MemoryContextPolicy } from './agent-context.js';
+import { legacyExperienceNotice, memoryContextSchema, type MemoryContextPolicy } from './agent-context.js';
 import { correctionEvidence, factProvenance, validateCitations, verificationEvidence } from './evidence.js';
 import { EvidenceJobs } from './evidence-jobs.js';
 import { ExtractionJobs, extractionMaterial } from './extraction.js';
@@ -468,7 +468,7 @@ export class EvolveService {
     const approvals = lookup && this.activeLookup?.approvedRepairExamples;
     const repairExample = selected?.verificationId && approvals?.length
       ? approvedRepairExample(selected, this.store.verification(selected.verificationId), approvals) : undefined;
-    const compiled = selected && contextPolicy ? compileAgentContext({ experience: selected,
+    const compiled = selected && contextPolicy ? compileRepairContext({ experience: selected,
       citations: this.provenance(selected).citations, applicationId: applicationId!, query, policy: contextPolicy, repairExample }) : null;
     const contextReason = compiled && compiled.decision.status !== 'provided'
       ? compiled.decision.status === 'mandatory_over_budget' ? 'context_budget_exceeded' : 'context_invalid_source' : null;

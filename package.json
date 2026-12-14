@@ -137,6 +137,8 @@
     "repair:learn": "tsc && node dist/scripts/repair-trajectories.js",
     "repair:team": "tsc && node dist/scripts/repair-team.js",
     "repair:compare": "tsc && node dist/scripts/repair-comparison.js",
+    "repair:search": "tsc && node dist/scripts/repair-search.js",
+    "repair:audit": "tsc && node dist/scripts/repair-search-report.js",
     "memory:candidates": "tsc && node dist/scripts/candidate-memory-evaluate.js",
     "agent:active-memory": "tsc && node dist/scripts/active-memory-demo.js",
     "agent:contrastive": "tsc && node dist/scripts/contrastive-study.js",

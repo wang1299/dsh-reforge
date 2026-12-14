@@ -102,9 +102,12 @@ async function main() {
     teacher: teacher === model ? identity : await modelIdentity(teacher), model: identity, adapted: !!adapter };
   await writeFile(join(root, 'plan.json'), JSON.stringify(manifest), { flag: 'wx' });
   const traces: Awaited<ReturnType<typeof runSyntheticRepair>>['trace'][] = [], rows: TrainingRow[] = [];
+  const elapsedMs: Record<string, number> = {};
   await withLocalModel(root, teacher, async infer => {
     for (const item of cases) {
+      const start = performance.now();
       const result = await runSyntheticRepair(root, execution, item, infer, mode !== 'control');
+      elapsedMs[item.id] = Math.round(performance.now() - start);
       traces.push(result.trace); rows.push(...result.rows);
       await writeFile(join(root, item.id + '.json'), JSON.stringify(result.trace), { flag: 'wx' });
       console.log(item.id, result.trace.attempts.map(a => a.status).join(' -> '));
@@ -112,7 +115,7 @@ async function main() {
   }, adapter);
   const summary = summarize(traces);
   console.log(JSON.stringify(summary));
-  await writeFile(join(root, 'report.json'), JSON.stringify({ manifest, summary, traces }, null, 2), { flag: 'wx' });
+  await writeFile(join(root, 'report.json'), JSON.stringify({ manifest, summary, traces, elapsedMs }, null, 2), { flag: 'wx' });
   await writeFile(join(root, 'badcases.json'), JSON.stringify(badcases(traces), null, 2), { flag: 'wx' });
   if (training) {
     if (!rows.length) throw new Error('No accepted teacher demonstrations');
