@@ -32,7 +32,7 @@ export interface RetrievalAttempt {
   candidates: CandidateExplanation[]; cache: CacheResult; generation: number;
   scopeChecks?: { snapshotPasses: number; conditionPathsChecked: number | null; lifetime: 'request' | 'per-experience' };
   context?: ContextDecision;
-  activeLookup?: { route: 'none' | 'neural' | 'hybrid' | 'bm25' | 'bm25_fallback' | 'failure-fields'; reason: string;
+  activeLookup?: { route: 'none' | 'neural' | 'hybrid' | 'rrf' | 'bm25' | 'bm25_fallback' | 'failure-fields'; reason: string;
     fieldFusionApplied?: boolean; fallbackReason?: string; shortlist?: HybridShortlist };
   timings: { qualificationMs: number; lookupMs: number; buildMs: number | null; queryMs: number; selectionMs: number; totalMs: number };
 }

@@ -1,9 +1,24 @@
 import { z } from 'zod';
+import { compileAgentContext, type AgentContextInput } from './agent-context.js';
 import { digest, hashSchema, idSchema, redact, type Experience, type Verification } from './domain.js';
 
 export const repairApprovalsSchema = z.array(z.object({ verificationId: idSchema, diffSha256: hashSchema }).strict()).max(32)
   .refine(rows => new Set(rows.map(r => r.verificationId)).size === rows.length, 'Duplicate verification approval');
 export type RepairApproval = z.infer<typeof repairApprovalsSchema>[number];
+
+/** Preserve the frozen fact-selection algorithm. Append only an intact approved example that fits. */
+export function compileRepairContext(input: AgentContextInput & { repairExample?: string }) {
+  const base = compileAgentContext(input);
+  if (!input.repairExample || base.decision.status === 'invalid_source') return base;
+  const extra = JSON.stringify({ repairExample: input.repairExample }).slice(1);
+  const bytes = Buffer.byteLength(extra);
+  const decision = { ...base.decision, fullBytes: base.decision.fullBytes + bytes };
+  if (decision.status !== 'provided' || decision.providedBytes + bytes > decision.budgetBytes)
+    return { text: base.text, decision };
+  if (!base.text.endsWith('}')) throw new Error('Unexpected experience notice format');
+  const text = base.text.slice(0, -1) + ',' + extra;
+  return { text, decision: { ...decision, providedBytes: Buffer.byteLength(text) } };
+}
 
 /** Adapted from the ExpeRepair patch writer's paired example formatter (MIT, see LICENSE). */
 type SourceDiff = Pick<Verification, 'id' | 'verified' | 'sourceTaskId' | 'repoId' | 'diff'>;

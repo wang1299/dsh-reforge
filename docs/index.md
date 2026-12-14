@@ -6,6 +6,7 @@
 
 - [检查经验与复验代码变更](memory-maintenance.md)涵盖只读检查、共享来源提示，以及由所有者确认后按原用例复验。
 - [验收驱动的修复 Agent 示例](../examples/repair-agent/README.md)用脚本响应演练原生工具、任务重规划和独立验收，全程无需模型 API。
+- [结构化补丁搜索与逐题复核](evaluation/repair-search.md)比较同一批 20 道合成回归题上的直接生成、固定顺序和 3B 模型选补丁。
 - [本地语义准入与拒选评测](evaluation/semantic-memory-v1.md)记录了单候选离线对照。与余弦相似度相比，意图门槛少了 11 次误供，也少选了 2 个正例。
 - [Agent 经验上下文编译](agent-context.md)说明如何在真实 DSH 请求中启用带来源和字节预算的经验参考，并复现同预算对照。
 

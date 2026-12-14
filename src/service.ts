@@ -7,13 +7,14 @@ import { candidateSchema, digest, feedbackSchema, idSchema, redact, textSchema, 
   type Application, type Candidate, type Evidence, type Experience, type Feedback, type Scope, type Task } from './domain.js';
 import { boundedFailedTests, reproduceForLookup, verifyRepair, verifyWorkspaceRepair, type VerificationPolicy } from './verification.js';
 import { FailureFieldRanker, testNameTerms } from './failure-fields.js';
-import { approvedRepairExample, type RepairApproval } from './repair-demonstration.js';
+import { approvedRepairExample, compileRepairContext, type RepairApproval } from './repair-demonstration.js';
+import { coverageScope, PendingWindow, reviewCoverage, type CoverageJudge, type Rule } from './repair-memory.js';
 import { rankActiveMemory, type ActiveRankerConfig, type HybridShortlist } from './active-memory-ranker.js';
 import { AutomaticLearning } from './automatic-learning.js';
 import { retrievalPolicy, type TextMatch } from './retrieval.js';
 import { RetrievalRuntime, explanationTerms, type CandidateExplanation, type CandidateReason, type RetrievalStatus } from './retrieval-runtime.js';
 import { contextKey, feedbackMemory, rankFeedback, type ContextEvidence } from './feedback-retrieval.js';
-import { compileAgentContext, legacyExperienceNotice, memoryContextSchema, type MemoryContextPolicy } from './agent-context.js';
+import { legacyExperienceNotice, memoryContextSchema, type MemoryContextPolicy } from './agent-context.js';
 import { correctionEvidence, factProvenance, validateCitations, verificationEvidence } from './evidence.js';
 import { EvidenceJobs } from './evidence-jobs.js';
 import { ExtractionJobs, extractionMaterial } from './extraction.js';
@@ -23,7 +24,7 @@ import { assertOrdinaryVerificationAllowed } from './memory-revalidation.js';
 
 type SelectionMode = 'evidence-v1' | 'feedback-v1' | 'bm25-v1';
 export interface ActiveLookupPolicy { mode: 'after-failure'; lexical?: 'failure-fields'; ranker?: ActiveRankerConfig; approvedRepairExamples?: RepairApproval[] }
-type LookupRoute = 'neural' | 'hybrid' | 'bm25' | 'bm25_fallback' | 'failure-fields';
+type LookupRoute = 'neural' | 'hybrid' | 'rrf' | 'bm25' | 'bm25_fallback' | 'failure-fields';
 interface LookupSelection {
   query: string; route: LookupRoute; fallbackReason?: string; pool?: string;
   candidateId?: string; abstention?: string; shortlist?: HybridShortlist;
@@ -193,6 +194,53 @@ export class EvolveService {
     return experience.observedFacts.map((fact, factIndex) => ({ factIndex, factDigest: digest(fact) }));
   }
   provenance(experience: Experience): ReturnType<typeof factProvenance> { return factProvenance(this.store, experience); }
+  /** Owner-invoked, advisory comparison. Only verified same-scope strategies reach the supplied judge. */
+  async reviewExperienceCoverage(id: string, revision: number, judge: CoverageJudge) {
+    if (!this.modelSharingAllowed || !this.policy.trusted) throw new Error('Trust and sharing permission required');
+    const collect = () => {
+      const current = this.requireExperience(idSchema.parse(id));
+      if (current.revision !== revision || current.scope.repoId !== this.repoId) throw new RevisionConflict();
+      const task = this.requireTask(current.sourceTaskId);
+      this.store.assertLearningAllowed(task);
+      const scope = coverageScope(current.scope);
+      const window = new PendingWindow(digest(task.sessionId), scope);
+      const source = digest(JSON.stringify([id, revision, current.verificationId]));
+      const observe = (signal: 'proposal' | 'verified' | 'correction', turn: number) =>
+        window.observe({ session: window.session, scope, source, signal, turn });
+      observe('proposal', 0);
+      const eligible = (exp: Experience) => {
+        if (coverageScope(exp.scope) !== scope || exp.status !== 'source_verified' || !exp.verificationId) return false;
+        const owner = this.store.task(exp.sourceTaskId);
+        if (!owner || owner.scope.repoId !== this.repoId || exp.strategy.length > 1500) return false;
+        this.store.assertLearningAllowed(owner);
+        const proof = this.store.verification(exp.verificationId);
+        return proof?.verified && proof.repoId === this.repoId && proof.sourceTaskId === exp.sourceTaskId
+          && this.provenance(exp).complete && !applicability(exp.scope, snapshot(this.root, Object.keys(exp.scope.requiredFiles)).scope);
+      };
+      if (eligible(current)) observe('verified', 1);
+      const usesCorrection = this.store.citations(current.id, current.revision).some(c => this.store.evidence(c.evidenceId)?.kind === 'correction');
+      const applications = new Set(this.store.applications().filter(a => a.experienceId === id && a.revision === revision).map(a => a.id));
+      const approved = this.store.feedback().filter(f => applications.has(f.applicationId) && f.outcome !== 'unknown').at(-1)?.outcome === 'accepted';
+      if (usesCorrection || approved) observe('correction', 2);
+      if (window.decision(source) !== 'READY') return null;
+      const rule = (exp: Experience): Rule => ({ source: digest(JSON.stringify([exp.id, exp.revision, exp.verificationId])),
+        scope: coverageScope(exp.scope), strategy: exp.strategy, conditions: {} });
+      const bank = this.store.experiences().filter(e => e.id !== id && eligible(e)).map(rule);
+      return { window, fresh: rule(current), bank };
+    };
+    const initial = collect();
+    if (!initial) return { decision: 'DEFER' as const };
+    const check = () => {
+      const latest = collect();
+      if (!latest || JSON.stringify(latest) !== JSON.stringify(initial)) throw new RevisionConflict();
+    };
+    const result = await reviewCoverage(initial.window, initial.fresh, initial.bank, async (prompt, choices) => {
+      check();
+      return judge(prompt, choices);
+    });
+    check();
+    return result;
+  }
   linkEvidence(id: string, expectedRevision: number, input: unknown): Experience {
     return this.store.transaction(() => {
       const old = this.requireExperience(id);
@@ -297,7 +345,7 @@ export class EvolveService {
       const { current } = this.checkedTask(taskId, sessionId);
       const { experiences } = this.qualifyMemory(task, current, 'evidence-v1', lookup.query);
       if (experiences.length) {
-        const lexicalIds = ranker.recall === 'hybrid'
+        const lexicalIds = ranker.recall
           ? this.retrievalRuntime.search(lookup.query, experiences, this.repoId + ':evidence-v1').matches
             .filter(match => match.reason === null).slice(0, 3).map(match => match.id)
           : undefined;
@@ -306,7 +354,7 @@ export class EvolveService {
         if (result.kind === 'aborted' || signal.aborted) return skip('cancelled');
         if (result.kind === 'unavailable') { lookup.route = 'bm25_fallback'; lookup.fallbackReason = result.reason; }
         else {
-          lookup.route = ranker.recall === 'hybrid' ? 'hybrid' : 'neural';
+          lookup.route = ranker.recall ?? 'neural';
           lookup.pool = poolIdentity(experiences);
           lookup.shortlist = result.shortlist;
           if (result.kind === 'selected') lookup.candidateId = result.id;
@@ -383,7 +431,7 @@ export class EvolveService {
       = this.qualifyMemory(task, taskSnapshot, mode, query, lookup?.route === 'failure-fields');
     const ranked: { experience: Experience; score: number; textScore: number; utility: number; anchors: number; scope: Scope; evidence?: ContextEvidence }[] = [];
     const qualified = performance.now();
-    const neural = lookup?.route === 'neural' || lookup?.route === 'hybrid';
+    const neural = lookup?.route === 'neural' || lookup?.route === 'hybrid' || lookup?.route === 'rrf';
     const search = neural ? { matches: [], cache: 'not_searched' as const, generation: 0, lookupMs: 0, buildMs: null, queryMs: 0 }
       : this.retrievalRuntime.search(query, experiences, this.repoId + ':' + mode);
     const original: TextMatch[] = search.matches;
@@ -421,7 +469,7 @@ export class EvolveService {
     const approvals = lookup && this.activeLookup?.approvedRepairExamples;
     const repairExample = selected?.verificationId && approvals?.length
       ? approvedRepairExample(selected, this.store.verification(selected.verificationId), approvals) : undefined;
-    const compiled = selected && contextPolicy ? compileAgentContext({ experience: selected,
+    const compiled = selected && contextPolicy ? compileRepairContext({ experience: selected,
       citations: this.provenance(selected).citations, applicationId: applicationId!, query, policy: contextPolicy, repairExample }) : null;
     const contextReason = compiled && compiled.decision.status !== 'provided'
       ? compiled.decision.status === 'mandatory_over_budget' ? 'context_budget_exceeded' : 'context_invalid_source' : null;
@@ -461,7 +509,7 @@ export class EvolveService {
     const reason = lexical ? (lookup ? 'post_failure_' + lookup.route + '; ' : '') + `Applicable code/dependency scope; ${mode}${mode === 'evidence-v1' ? ':complete_fact_sources; feedback-v1' : ''}; text=${fieldScores ? 'failure-fields-v1' : retrievalPolicy.version}:${lexical.textScore.toFixed(3)}; utility=${lexical.utility.toFixed(3)}; anchors=${lexical.anchors}; combined=${lexical.score.toFixed(3)}`
       + (lexical.evidence ? `; fallback_owner_accepted_inference; feedback=${lexical.evidence.feedbackId}; application=${lexical.evidence.applicationId}; task=${lexical.evidence.taskId}` : '; original_text')
       : 'Applicable code/dependency scope; evidence-v1:complete_fact_sources; '
-        + (lookup?.route === 'hybrid' ? 'post_failure_hybrid_cross' : 'post_failure_dense_cross');
+        + (lookup?.route === 'rrf' ? 'post_failure_rrf_cross' : lookup?.route === 'hybrid' ? 'post_failure_hybrid_cross' : 'post_failure_dense_cross');
     const application: Application = { id: applicationId!, taskId: task.id, experienceId: selected.id,
       revision: selected.revision, reason, createdAt: new Date().toISOString() };
     if (!this.store.putFirstApplication(application)) return { experience: null, application: null, reasons: ['already_applied_one_experience'], ...(lookup && { skip: 'already_applied' }) };

@@ -55,6 +55,13 @@ test('real repair binds correction and pytest sources, refuses incomplete reuse 
     const linked = service.linkEvidence(verified.id, verified.revision, references);
     assert.equal(linked.revision, verified.revision + 1); assert.equal(linked.verificationId, proof.id);
     assert.equal(linked.status, 'source_verified'); assert.equal(service.provenance(linked).complete, true);
+    const noCall = async (): Promise<never> => { throw new Error('No comparison expected'); };
+    await assert.rejects(service.reviewExperienceCoverage(linked.id, linked.revision, noCall), /permission/);
+    const reviewer = new EvolveService(store, f.repo, policy(f.acceptance, true), false, undefined, true);
+    await assert.rejects(reviewer.reviewExperienceCoverage(linked.id, verified.revision, noCall), /Stale/);
+    const result = await reviewer.reviewExperienceCoverage(linked.id, linked.revision, noCall);
+    assert.equal(result.decision, 'CREATE');
+    assert.equal(store.experience(linked.id)?.revision, linked.revision);
     service.feedback({ id: randomUUID(), applicationId: historical.application!.id, outcome: 'counterexample',
       note: 'Late observation about the previous applied revision.', extraCost: null, humanRework: null });
     assert.equal(store.experience(linked.id)?.status, 'source_verified', 'old application feedback cannot disable the new reference revision');

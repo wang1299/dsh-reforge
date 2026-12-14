@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { digest, hashSchema } from './domain.js';
 import { repairContext } from './repair-agent-context.js';
+import { recoverRepair, type Recovery } from './repair-recovery.js';
+export { RepairMailbox } from './repair-mailbox.js';
+export { PendingWindow, reviewCoverage } from './repair-memory.js';
+export { projectRepair } from './repair-projection.js';
+export { recoverRepair } from './repair-recovery.js';
 import { RepairRejected, repairCheckSchema, repairPatchSchema, repairPlanSchema, repairReadSchema,
   repairStepCallSchema, validRepairPlan, type RepairFile, type RepairStatus, type RepairStep, type RepairTool, type RepairWorkspace } from './repair-agent-contract.js';
 
 type Step = RepairStep & { state: 'pending' | 'completed' | 'failed' };
 export interface RepairReceipt {
+  recovery?: Recovery;
   ok: boolean; reason: string; revision: number; status: RepairStatus;
   codeDigest?: string; code?: string; cases?: { id: string; status: string }[];
 }
@@ -16,9 +22,11 @@ export class RepairAgent {
   private currentDigest: string; private calls = new Map<string, { request: string; result: RepairReceipt }>();
   private tail: Promise<unknown> = Promise.resolve(); private trace: { tool: RepairTool; reason: string; requestDigest: string }[] = [];
   private memoryProjections = 0;
+  private readonly rejected = new Set<string>();
   private readonly binding: { initialDigest: string; contractDigest: string; expectedCases: string[] };
   constructor(private readonly goal: string, private readonly workspace: RepairWorkspace,
-    private readonly memory: () => string = () => '', private readonly budgetBytes = 8192, private readonly maxCalls = 32) {
+    private readonly memory: () => string = () => '', private readonly budgetBytes = 8192, private readonly maxCalls = 32,
+    private readonly adaptiveRecovery = false) {
     z.string().min(1).max(1500).parse(goal); hashSchema.parse(workspace.initialDigest); hashSchema.parse(workspace.contractDigest);
     z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,95}$/)).min(1).max(16).parse(workspace.expectedCases);
     if (new Set(workspace.expectedCases).size !== workspace.expectedCases.length) throw new Error('Duplicate acceptance IDs');
@@ -61,7 +69,10 @@ export class RepairAgent {
       else if (invalid) result = this.reply(false, 'invalid_input');
       else if (tool === 'repair_plan') result = this.plan(args);
       else result = await this.step(tool, args);
-    } catch { this.stop('execution_unknown'); result = this.reply(false, 'execution_unknown'); }
+    } catch {
+      this.stop('execution_unknown');
+      result = this.reply(false, 'execution_unknown', this.adaptiveRecovery ? { recovery: recoverRepair('unknown', 0) } : {});
+    }
     this.calls.set(callId, { request, result: structuredClone(result) });
     this.trace.push({ tool, reason: result.reason, requestDigest: request });
     return result;
@@ -99,12 +110,25 @@ export class RepairAgent {
     if (tool === 'repair_patch') {
       const patch = repairPatchSchema.parse(input);
       if (this.readDigest !== patch.expectedDigest || patch.expectedDigest !== this.currentDigest) return this.reply(false, 'stale_file');
+      const proposal = digest(patch.code);
+      if (this.adaptiveRecovery && this.rejected.has(proposal)) {
+        this.stop('duplicate_patch');
+        return this.reply(false, this.reason, { recovery: recoverRepair('duplicate', 1) });
+      }
       try {
         const read = this.file(await this.workspace.patch(patch.expectedDigest, patch.code));
         if (read.codeDigest !== digest(patch.code) || this.status !== 'running') throw new Error('Patch not confirmed');
         this.currentDigest = read.codeDigest; this.readDigest = null; step.state = 'completed';
         return this.reply(true, 'patched', { codeDigest: this.currentDigest });
-      } catch (error) { if (error instanceof RepairRejected) return this.reply(false, error.reason); throw error; }
+      } catch (error) {
+        if (!(error instanceof RepairRejected)) throw error;
+        if (!this.adaptiveRecovery || error.reason === 'stale_file') return this.reply(false, error.reason);
+        this.rejected.add(proposal);
+        const recovery = recoverRepair('admission', this.maxCalls - this.calls.size - 1, error.diagnostic);
+        if (recovery.action === 'retry') recovery.guidance = 'Correct the code and retry this patch step with a new call ID. ' + recovery.guidance;
+        else this.stop('call_limit');
+        return this.reply(false, error.reason, { recovery });
+      }
     }
     const receipt = repairCheckSchema.parse(await this.workspace.check(step.action as 'reproduce' | 'verify'));
     const actual = receipt.cases.map(c => c.id).sort(); const expected = [...this.binding.expectedCases].sort();
@@ -129,6 +153,9 @@ export class RepairAgent {
     if (receipt.exitCode !== 1 || !failed) { this.stop('acceptance_unknown'); return this.reply(false, 'acceptance_unknown'); }
     step.state = 'failed'; this.status = 'needs_replan'; this.reason = 'tests_failed';
     if (this.revision >= 3) this.stop('replan_limit');
-    return this.reply(false, 'tests_failed', { cases: receipt.cases });
+    if (!this.adaptiveRecovery) return this.reply(false, 'tests_failed', { cases: receipt.cases });
+    this.rejected.add(this.currentDigest);
+    return this.reply(false, 'tests_failed', { cases: receipt.cases,
+      recovery: recoverRepair('behavior', 3 - this.revision, undefined, receipt.cases.filter(c => c.status === 'failed').map(c => c.id)) });
   }
 }
