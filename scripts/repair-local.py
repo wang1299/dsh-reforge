@@ -134,8 +134,18 @@ def main():
             raise ValueError("Expected a fresh private adapter path")
         return train(model, tokenizer, json.load(sys.stdin), target, opt.steps)
     model.eval()
-    print(json.dumps({"ready": True, "architecture": model.config.model_type,
-                      "quantized": bool(getattr(model, "is_loaded_in_4bit", False))}), flush=True)
+    quantized = bool(getattr(model, "is_loaded_in_4bit", False))
+    if quantized:
+        from bitsandbytes.nn import Linear4bit
+        compute_types = {str(m.compute_dtype) for m in model.modules() if isinstance(m, Linear4bit)}
+        if len(compute_types) != 1:
+            raise ValueError("Expected a single quantized compute type")
+        compute = compute_types.pop()
+    else:
+        compute = str(model.dtype)
+    runtime = {"device": model.device.type, "format": "nf4" if quantized else "fp32",
+               "compute": compute, "architecture": model.config.model_type}
+    print(json.dumps({"ready": True, "runtime": runtime}), flush=True)
     for line in sys.stdin:
         print(json.dumps(infer(model, tokenizer, json.loads(line))), flush=True)
 

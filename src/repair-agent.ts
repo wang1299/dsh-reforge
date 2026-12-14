@@ -124,7 +124,10 @@ export class RepairAgent {
         if (!(error instanceof RepairRejected)) throw error;
         if (!this.adaptiveRecovery || error.reason === 'stale_file') return this.reply(false, error.reason);
         this.rejected.add(proposal);
-        return this.reply(false, error.reason, { recovery: recoverRepair('admission', this.maxCalls - this.calls.size - 1, error.diagnostic) });
+        const recovery = recoverRepair('admission', this.maxCalls - this.calls.size - 1, error.diagnostic);
+        if (recovery.action === 'retry') recovery.guidance = 'Correct the code and retry this patch step with a new call ID. ' + recovery.guidance;
+        else this.stop('call_limit');
+        return this.reply(false, error.reason, { recovery });
       }
     }
     const receipt = repairCheckSchema.parse(await this.workspace.check(step.action as 'reproduce' | 'verify'));

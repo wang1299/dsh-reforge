@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { digest } from '../src/domain.js';
 import { reciprocalRanks, hybridCrossDecision } from '../src/candidate-memory-ranking.js';
 import { RepairMailbox, projectRepair, recoverRepair, PendingWindow, reviewCoverage } from '../src/repair-agent.js';
-import type { Rule } from '../src/repair-memory.js';
+import { coverageScope, type Rule } from '../src/repair-memory.js';
+import { matchRuntime, type ModelRuntime } from '../scripts/repair-model.js';
 import { repairCorpus } from '../scripts/repair-corpus.js';
 import { badcases, summarize, runSyntheticRepair } from '../scripts/repair-trajectories.js';
 import { runTeam } from '../scripts/repair-team.js';
@@ -25,6 +26,23 @@ function ready() {
     w.observe({ session, scope, source, signal, turn });
   return w;
 }
+
+test('coverage identity distinguishes files, dependencies and hashes, independent of key order', () => {
+  const base = { repoId: scope, dependencyDigest: session, requiredFiles: { a: scope, b: source } };
+  assert.equal(coverageScope(base), coverageScope({ ...base, requiredFiles: { b: source, a: scope } }));
+  assert.notEqual(coverageScope(base), coverageScope({ ...base, dependencyDigest: source }));
+  assert.notEqual(coverageScope(base), coverageScope({ ...base, requiredFiles: { a: scope } }));
+  assert.notEqual(coverageScope(base), coverageScope({ ...base, requiredFiles: { a: source, b: scope } }));
+});
+
+test('paired inference requires matching effective precision and device, flags historical reports', () => {
+  const gpu: ModelRuntime = { device: 'cuda', compute: 'torch.float16', format: 'nf4', architecture: 'qwen2' };
+  assert.equal(matchRuntime(), 'legacy-unverified');
+  assert.deepEqual(matchRuntime(gpu, { ...gpu }), gpu);
+  assert.throws(() => matchRuntime(gpu, undefined));
+  assert.throws(() => matchRuntime(gpu, { ...gpu, compute: 'torch.bfloat16' }));
+  assert.throws(() => matchRuntime(gpu, { device: 'cpu', compute: 'torch.float32', format: 'fp32', architecture: 'qwen2' }));
+});
 
 test('pending evidence waits for independent verification, stays isolated and expires', () => {
   const w = new PendingWindow(session, scope);
@@ -142,6 +160,14 @@ test('paired comparisons recompute outcomes and reject mismatched base models, t
   const attempt = { status: 'passed', failed: [], patch: digest(item.reference), input: 5, output: 6 };
   const record = { id: item.id, family: item.family, split: item.split, attempts: [attempt], accepted: true, contractDigest: digest(item.checks) };
   const a = parseHoldout({ manifest, traces: [record], summary: { accepted: 99 } });
+  const runtime = { device: 'cuda', compute: 'torch.bfloat16', format: 'nf4', architecture: 'qwen2' } as const;
+  const unchanged = { ...attempt, patch: digest(item.before), status: 'duplicate' };
+  const retry = { runtime, manifest: { ...manifest, mode: 'evaluate' },
+    traces: [{ ...record, attempts: [unchanged, attempt] }] };
+  assert.equal(parseHoldout(retry).traces[0]!.attempts[0]!.status, 'duplicate');
+  assert.throws(() => compareRuns(a, parseHoldout(retry)), /settings/);
+  assert.throws(() => parseHoldout({ ...retry, traces: [{ ...record, attempts: [
+    { ...unchanged, status: 'behavior', failed: ['test_contract'] }, attempt] }] }), /Inconsistent/);
   const b = parseHoldout({ manifest: { ...manifest, mode: 'evaluate', adapted: true, baseModel: scope, model: source, teacher: source },
     traces: [{ ...record, attempts: [{ ...attempt, status: 'admission' }, { ...attempt, status: 'duplicate' }], accepted: false }] });
   assert.equal(compareRuns(a, b).lost, 1);
@@ -175,6 +201,7 @@ test('only independently accepted training actions are retained, badcases carry 
       return { answer: n++ ? item.reference : item.before, input: 4, output: 6 };
     }, true);
     assert.equal(result.rows.length, split === 'train' ? 1 : 0);
+    assert.equal(result.trace.attempts[0]!.status, 'duplicate');
     assert.equal(result.acceptedCode, item.reference);
     traces.push(result.trace);
   }

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { digest, hashSchema } from '../src/domain.js';
 import { benchmarkRoot, checkRepair } from './repair-benchmark.js';
 import { parseHoldout } from './repair-comparison.js';
+import { matchRuntime, runtimeSchema } from './repair-model.js';
 import { repairCorpus, type RepairCase } from './repair-corpus.js';
 import { regressionCases } from './repair-search.js';
 import { auditCase } from './repair-search-audit.js';
@@ -17,6 +18,7 @@ const attemptSchema = z.object({ method: z.enum(['fixed', 'rank', 'generate']), 
   status: z.enum(['admission', 'behavior', 'duplicate', 'passed']), input: count, output: count,
   failed: z.array(z.enum(['test_boundary', 'test_contract'])).max(2) }).strict();
 const runSchema = z.object({
+  runtime: runtimeSchema.optional(),
   manifest: z.object({ mode: z.enum(['static','guided']), cases: z.array(z.string()).length(20), model: hashSchema.nullable(),
     corpus: hashSchema, editor: hashSchema, limit: z.literal(2) }).strict(),
   traces: z.array(z.object({ id: z.string(), contractDigest: hashSchema, accepted: z.boolean(), elapsedMs: ms,
@@ -28,7 +30,7 @@ type Trace = Run['traces'][number];
 export function verifyArm(input: unknown, mode: 'static' | 'guided', editor: string, model: string) {
   const run = runSchema.parse(input);
   const plan = run.manifest;
-  if (plan.mode !== mode || plan.model !== (mode === 'guided' ? model : null) || plan.editor !== editor
+  if ((mode === 'static' && run.runtime) || plan.mode !== mode || plan.model !== (mode === 'guided' ? model : null) || plan.editor !== editor
     || plan.corpus !== digest(JSON.stringify(repairCorpus))) throw new Error('Different arm, editor, model or corpus');
   for (const [i, trace] of run.traces.entries()) {
     const item = regressionCases[i]!;
@@ -106,11 +108,13 @@ async function main() {
   const times = z.object({ elapsedMs: z.record(z.string(), ms) }).parse(baseline.data).elapsedMs;
   const editor = digest(await readFile(join(studyRepository, 'scripts/repair-edits.py')));
   const model = original.manifest.model;
+  const selected = verifyArm(guided.data, 'guided', editor, model);
+  const runtime = matchRuntime(original.runtime, selected.runtime);
   const arms = [
     { name: 'baseline', ...baseline, traces: original.traces.map(t => ({ ...t, elapsedMs: ms.parse(times[t.id]), offered: [],
       attempts: t.attempts.map(a => ({ ...a, method: 'generate' as const, action: 'generate' })) })) },
     { name: 'static', ...fixed, traces: verifyArm(fixed.data, 'static', editor, model).traces },
-    { name: 'guided', ...guided, traces: verifyArm(guided.data, 'guided', editor, model).traces },
+    { name: 'guided', ...guided, traces: selected.traces },
   ];
   const { root, execution } = await benchmarkRoot();
   console.log('Audit', root);
@@ -138,7 +142,7 @@ async function main() {
     console.log(item.id, results.map(r => r.audited ? 'pass' : r.online ? 'audit_fail' : 'miss').join(' '));
   }
   const summary = arms.map((a,i) => ({ name: a.name, report: a.sha256, ...aggregate(a.traces, rows.map(r => r.results[i]!.audited)) }));
-  await writeFile(join(root, 'paired.json'), JSON.stringify({ model, editor, corpus: original.manifest.corpus, summary, rows }, null, 2) + '\n', { flag: 'wx' });
+  await writeFile(join(root, 'paired.json'), JSON.stringify({ model, runtime, editor, corpus: original.manifest.corpus, summary, rows }, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify(summary));
 }
 

@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { digest, hashSchema } from '../src/domain.js';
 import { repairCorpus } from './repair-corpus.js';
+import { matchRuntime, runtimeSchema } from './repair-model.js';
 import { ownedStudyPath, studyRepository } from './study-owned-path.js';
 
 const tag = z.enum(['passed', 'behavior', 'admission', 'duplicate']);
@@ -12,6 +13,7 @@ const trace = z.object({ id: z.string(), family: z.string(), split: z.literal('t
   accepted: z.boolean(), attempts: z.array(z.object({ status: tag, patch: hashSchema,
     failed: z.array(z.enum(['test_boundary', 'test_contract'])).max(2), input: count, output: count }).strict()).min(1).max(2) }).strict();
 const report = z.object({
+  runtime: runtimeSchema.optional(),
   manifest: z.object({ mode: z.enum(['control', 'evaluate']), cases: z.array(z.string()).min(1).max(20),
     corpus: hashSchema, teacher: hashSchema, model: hashSchema, baseModel: hashSchema.optional(), adapted: z.boolean() }).strict(),
   traces: z.array(trace).min(1).max(20),
@@ -19,7 +21,7 @@ const report = z.object({
 
 /** Compare only native reports for the same frozen contracts, independent of their summary fields. */
 export function parseHoldout(data: unknown) {
-  const { manifest, traces } = report.parse(data);
+  const { manifest, runtime, traces } = report.parse(data);
   if (manifest.corpus !== digest(JSON.stringify(repairCorpus)) || manifest.teacher !== manifest.model
     || (manifest.adapted ? !manifest.baseModel : (manifest.baseModel ?? manifest.model) !== manifest.model)
     || traces.length !== manifest.cases.length || new Set(manifest.cases).size !== traces.length) throw new Error('Unmatched study');
@@ -29,12 +31,12 @@ export function parseHoldout(data: unknown) {
       throw new Error('Unexpected task or contract');
     if (record.accepted !== (record.attempts.at(-1)!.status === 'passed')) throw new Error('Missing acceptance');
     record.attempts.forEach((a,i) => {
-      const repeated = i > 0 && a.patch === record.attempts[0]!.patch;
+      const repeated = (runtime && a.patch === digest(expected.before)) || (i > 0 && a.patch === record.attempts[0]!.patch);
       if ((a.status === 'behavior') !== !!a.failed.length || (a.status === 'passed' && i !== record.attempts.length - 1)
         || (a.status === 'duplicate') !== (manifest.mode === 'evaluate' && repeated)) throw new Error('Inconsistent attempt');
     });
   });
-  return { manifest, traces };
+  return { manifest, runtime, traces };
 }
 
 export async function readHoldout(name: string) {
@@ -58,7 +60,7 @@ export function compareRuns(base: ReturnType<typeof parseHoldout>, next: ReturnT
     return { id: t.id, before: t.attempts.map(a => a.status), after: b.attempts.map(a => a.status),
       outcome: t.accepted === b.accepted ? t.accepted ? 'retained' : 'unsolved' : b.accepted ? 'gained' : 'lost' };
   });
-  return { before: total(base), after: total(next), gained: pairs.filter(t => t.outcome === 'gained').length,
+  return { runtime: matchRuntime(base.runtime, next.runtime), before: total(base), after: total(next), gained: pairs.filter(t => t.outcome === 'gained').length,
     lost: pairs.filter(t => t.outcome === 'lost').length, pairs };
 }
 

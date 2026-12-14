@@ -18,5 +18,5 @@ export function recoverRepair(failure: Failure, remaining: number, diagnostic?: 
   const guidance = failure === 'admission'
     ? 'Rejected by the Python validator: ' + (rejected ? rejected.rule + ' (' + rejected.node + ')' : 'invalid code') + '. ' + contract.allowedSubset
     : 'Failing checks: ' + tests.join(', ') + '. Compare every branch to the stated contract. Find a counterexample to your previous change and revise only the faulty condition or ordering.';
-  return { action: 'replan', guidance, delayMs: 0 };
+  return { action: failure === 'admission' ? 'retry' : 'replan', guidance, delayMs: 0 };
 }

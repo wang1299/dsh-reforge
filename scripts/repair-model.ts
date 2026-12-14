@@ -10,6 +10,19 @@ import { studyRepository } from './study-owned-path.js';
 
 const inference = z.object({ answer: z.string().max(8192), input: z.number().int().positive(), output: z.number().int().positive() }).strict();
 export type Infer = (prompt: string, labels?: string[]) => Promise<z.infer<typeof inference>>;
+const architecture = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+export const runtimeSchema = z.discriminatedUnion('device', [
+  z.object({ device: z.literal('cuda'), format: z.literal('nf4'), compute: z.enum(['torch.float16', 'torch.bfloat16']), architecture }).strict(),
+  z.object({ device: z.literal('cpu'), format: z.literal('fp32'), compute: z.literal('torch.float32'), architecture }).strict(),
+]);
+export type ModelRuntime = z.infer<typeof runtimeSchema>;
+
+export function matchRuntime(a?: ModelRuntime, b?: ModelRuntime) {
+  if (!a && !b) return 'legacy-unverified' as const;
+  if (!a || !b || JSON.stringify(runtimeSchema.parse(a)) !== JSON.stringify(runtimeSchema.parse(b)))
+    throw new Error('Different or incomplete model execution settings');
+  return a;
+}
 
 export async function modelIdentity(model: string, adapter?: string) {
   if (!model) throw new Error('Set REFORGE_MODEL to a local model directory');
@@ -33,7 +46,7 @@ function settings(root: string, model: string) {
       HF_HOME: root, TORCH_HOME: root, HF_HUB_OFFLINE: '1', PYTHONUTF8: '1', HF_HUB_DISABLE_PROGRESS_BARS: '1' } } };
 }
 
-export async function withLocalModel<T>(root: string, model: string, use: (infer: Infer) => Promise<T>, adapter?: string) {
+export async function withLocalModel<T>(root: string, model: string, use: (infer: Infer, runtime: ModelRuntime) => Promise<T>, adapter?: string) {
   const { python, script, options } = settings(root, model);
   const child = spawn(python, ['-I', '-B', '-u', '-X', 'utf8', script, 'serve', resolve(model), ...(adapter ? ['--adapter', resolve(adapter)] : [])], options);
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[Symbol.asyncIterator]();
@@ -52,7 +65,8 @@ export async function withLocalModel<T>(root: string, model: string, use: (infer
   try {
     const ready = await read();
     if (ready.ready !== true) throw new Error('Worker unavailable');
-    console.log('Offline worker', ready.architecture, '4-bit', ready.quantized);
+    const runtime = runtimeSchema.parse(ready.runtime);
+    console.log('Offline worker', JSON.stringify(runtime));
     let queue = Promise.resolve();
     const infer: Infer = (prompt, labels) => {
       const next = queue.then(async () => {
@@ -65,7 +79,7 @@ export async function withLocalModel<T>(root: string, model: string, use: (infer
       queue.catch(() => {});
       return next;
     };
-    return await use(infer);
+    return await use(infer, runtime);
   } finally { child.stdin.end(); child.kill(); await done; }
 }
 

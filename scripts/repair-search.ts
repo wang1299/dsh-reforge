@@ -7,7 +7,7 @@ import { digest } from '../src/domain.js';
 import { recoverRepair } from '../src/repair-recovery.js';
 import { benchmarkRoot, checkRepair } from './repair-benchmark.js';
 import { repairCorpus, type RepairCase } from './repair-corpus.js';
-import { modelIdentity, withLocalModel, type Infer } from './repair-model.js';
+import { modelIdentity, withLocalModel, type Infer, type ModelRuntime } from './repair-model.js';
 import { codeArgument, patchPrompt } from './repair-trajectories.js';
 import { studyChildEnvironment, type StudyExecutionPort } from './study-bounded-python.js';
 import { StudyValidationError } from './study-admission.js';
@@ -107,7 +107,7 @@ async function main() {
   const manifest = { mode, cases: regressionCases.map(c => c.id), corpus: digest(JSON.stringify(repairCorpus)),
     editor: digest(await readFile(worker)), model: mode === 'guided' ? await modelIdentity(model) : null, limit: 2 };
   await writeFile(join(root, 'plan.json'), JSON.stringify(manifest), { flag: 'wx' });
-  const run = async (infer?: Infer) => {
+  const run = async (infer?: Infer, runtime?: ModelRuntime) => {
     const traces = [];
     for (const item of regressionCases) {
       const trace = await searchRepair(root, execution, item, infer);
@@ -115,7 +115,7 @@ async function main() {
       await writeFile(join(root, trace.id + '.json'), JSON.stringify(trace), { flag: 'wx' });
       console.log(item.id, trace.attempts.map(a => a.action + '/' + a.status).join(' -> ') || 'abstained');
     }
-    await writeFile(join(root, 'search.json'), JSON.stringify({ manifest, traces }, null, 2), { flag: 'wx' });
+    await writeFile(join(root, 'search.json'), JSON.stringify({ manifest, runtime, traces }, null, 2), { flag: 'wx' });
     console.log(mode, 'accepted', traces.filter(t => t.accepted).length, '/', traces.length);
   };
   if (mode === 'guided') await withLocalModel(root, model, run);

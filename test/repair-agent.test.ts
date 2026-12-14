@@ -107,6 +107,20 @@ test('patch needs the latest read digest and a confirmed exact proposed file', a
   assert.equal((await f.send('repair_patch', { revision, stepId: 'patch', path: 'target.py', expectedDigest: digest(f.initial), code: f.fixed })).reason, 'execution_unknown');
 });
 
+test('adaptive admission feedback requests a corrected submission on the still-active patch step', async () => {
+  const f = fixture(true);
+  const { revision, read } = await f.prepare();
+  const args = { revision, stepId: 'patch', path: 'target.py', expectedDigest: read.codeDigest };
+  const patch = f.workspace.patch.bind(f.workspace);
+  f.workspace.patch = async () => { throw new RepairRejected('invalid_code'); };
+  const rejected = await f.send('repair_patch', { ...args, code: 'invalid' });
+  assert.equal(rejected.recovery?.action, 'retry');
+  assert.equal(rejected.status, 'running');
+  f.workspace.patch = patch;
+  assert.equal((await f.send('repair_patch', { ...args, code: f.fixed })).reason, 'patched');
+  assert.equal((await f.send('repair_check', { revision, stepId: 'test' })).status, 'accepted');
+});
+
 test('explicit no-effect code rejection can be corrected; other patch errors halt', async () => {
   const f = fixture(); const { revision, read } = await f.prepare();
   f.workspace.patch = async () => { throw new RepairRejected('invalid_code'); };

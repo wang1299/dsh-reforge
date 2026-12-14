@@ -33,8 +33,10 @@ export async function runSyntheticRepair(root: string, execution: StudyExecution
     const { answer, input, output } = await infer(prompt);
     const code = codeArgument(answer), patch = digest(code);
     const receipt = { status: '', patch, failed: [] as string[], input, output };
-    if (adaptive && attempts.some(a => a.patch === patch)) {
-      receipt.status = 'duplicate'; attempts.push(receipt); break;
+    if (adaptive && (code === item.before || attempts.some(a => a.patch === patch))) {
+      receipt.status = 'duplicate'; attempts.push(receipt);
+      retry = 'The previous proposal was identical to code that already failed. Propose a different edit.';
+      continue;
     }
     try {
       if (!code.startsWith(item.before.split('\n')[0]! + '\n')) throw new StudyValidationError('rejected', { schema: 1, rule: 'function_shape', node: 'FunctionDef' });
@@ -103,7 +105,7 @@ async function main() {
   await writeFile(join(root, 'plan.json'), JSON.stringify(manifest), { flag: 'wx' });
   const traces: Awaited<ReturnType<typeof runSyntheticRepair>>['trace'][] = [], rows: TrainingRow[] = [];
   const elapsedMs: Record<string, number> = {};
-  await withLocalModel(root, teacher, async infer => {
+  const runtime = await withLocalModel(root, teacher, async (infer, settings) => {
     for (const item of cases) {
       const start = performance.now();
       const result = await runSyntheticRepair(root, execution, item, infer, mode !== 'control');
@@ -112,10 +114,11 @@ async function main() {
       await writeFile(join(root, item.id + '.json'), JSON.stringify(result.trace), { flag: 'wx' });
       console.log(item.id, result.trace.attempts.map(a => a.status).join(' -> '));
     }
+    return settings;
   }, adapter);
   const summary = summarize(traces);
   console.log(JSON.stringify(summary));
-  await writeFile(join(root, 'report.json'), JSON.stringify({ manifest, summary, traces, elapsedMs }, null, 2), { flag: 'wx' });
+  await writeFile(join(root, 'report.json'), JSON.stringify({ manifest, runtime, summary, traces, elapsedMs }, null, 2), { flag: 'wx' });
   await writeFile(join(root, 'badcases.json'), JSON.stringify(badcases(traces), null, 2), { flag: 'wx' });
   if (training) {
     if (!rows.length) throw new Error('No accepted teacher demonstrations');

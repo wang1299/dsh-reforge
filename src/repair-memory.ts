@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { digest, hashSchema, redact } from './domain.js';
+import { digest, hashSchema, redact, type Scope } from './domain.js';
+
+export function coverageScope(scope: Scope) {
+  const files = Object.keys(scope.requiredFiles).sort().map(name => [name, scope.requiredFiles[name]]);
+  return digest(JSON.stringify([scope.repoId, scope.dependencyDigest, files]));
+}
 
 const observation = z.object({
   source: hashSchema, scope: hashSchema, session: hashSchema,

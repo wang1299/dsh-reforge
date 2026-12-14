@@ -8,7 +8,7 @@ import { candidateSchema, digest, feedbackSchema, idSchema, redact, textSchema, 
 import { boundedFailedTests, reproduceForLookup, verifyRepair, verifyWorkspaceRepair, type VerificationPolicy } from './verification.js';
 import { FailureFieldRanker, testNameTerms } from './failure-fields.js';
 import { approvedRepairExample, compileRepairContext, type RepairApproval } from './repair-demonstration.js';
-import { PendingWindow, reviewCoverage, type CoverageJudge, type Rule } from './repair-memory.js';
+import { coverageScope, PendingWindow, reviewCoverage, type CoverageJudge, type Rule } from './repair-memory.js';
 import { rankActiveMemory, type ActiveRankerConfig, type HybridShortlist } from './active-memory-ranker.js';
 import { AutomaticLearning } from './automatic-learning.js';
 import { retrievalPolicy, type TextMatch } from './retrieval.js';
@@ -202,13 +202,14 @@ export class EvolveService {
       if (current.revision !== revision || current.scope.repoId !== this.repoId) throw new RevisionConflict();
       const task = this.requireTask(current.sourceTaskId);
       this.store.assertLearningAllowed(task);
-      const window = new PendingWindow(digest(task.sessionId), this.repoId);
+      const scope = coverageScope(current.scope);
+      const window = new PendingWindow(digest(task.sessionId), scope);
       const source = digest(JSON.stringify([id, revision, current.verificationId]));
       const observe = (signal: 'proposal' | 'verified' | 'correction', turn: number) =>
-        window.observe({ session: window.session, scope: this.repoId, source, signal, turn });
+        window.observe({ session: window.session, scope, source, signal, turn });
       observe('proposal', 0);
       const eligible = (exp: Experience) => {
-        if (exp.scope.repoId !== this.repoId || exp.status !== 'source_verified' || !exp.verificationId) return false;
+        if (coverageScope(exp.scope) !== scope || exp.status !== 'source_verified' || !exp.verificationId) return false;
         const owner = this.store.task(exp.sourceTaskId);
         if (!owner || owner.scope.repoId !== this.repoId || exp.strategy.length > 1500) return false;
         this.store.assertLearningAllowed(owner);
@@ -223,7 +224,7 @@ export class EvolveService {
       if (usesCorrection || approved) observe('correction', 2);
       if (window.decision(source) !== 'READY') return null;
       const rule = (exp: Experience): Rule => ({ source: digest(JSON.stringify([exp.id, exp.revision, exp.verificationId])),
-        scope: this.repoId, strategy: exp.strategy, conditions: {} });
+        scope: coverageScope(exp.scope), strategy: exp.strategy, conditions: {} });
       const bank = this.store.experiences().filter(e => e.id !== id && eligible(e)).map(rule);
       return { window, fresh: rule(current), bank };
     };
