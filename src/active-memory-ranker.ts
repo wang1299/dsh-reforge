@@ -9,7 +9,7 @@ export const activeRankerConfigSchema = z.object({
   python: absolutePath,
   modelDir: absolutePath,
   timeoutMs: z.number().int().min(100).max(30000).optional(),
-  recall: z.literal('hybrid').optional(),
+  recall: z.enum(['hybrid', 'rrf']).optional(),
 }).strict();
 export type ActiveRankerConfig = z.infer<typeof activeRankerConfigSchema>;
 export interface ActiveRankCandidate { id: string; text: string }
@@ -30,7 +30,7 @@ export async function rankActiveMemory(config: ActiveRankerConfig, query: string
   signal?: AbortSignal, lexicalIds?: readonly string[]): Promise<ActiveRankResult> {
   if (signal?.aborted) return { kind: 'aborted' };
   if (!activeRankerConfigSchema.safeParse(config).success) return { kind: 'unavailable', reason: 'configuration' };
-  if ((config.recall === 'hybrid') !== (lexicalIds !== undefined)) return { kind: 'unavailable', reason: 'configuration' };
+  if ((config.recall !== undefined) !== (lexicalIds !== undefined)) return { kind: 'unavailable', reason: 'configuration' };
   if (busy) return { kind: 'unavailable', reason: 'busy' };
   if (!query.trim() || query.length > 1000 || !candidates.length || candidates.length > 12
     || candidates.some(c => !c.id || c.id.length > 96 || !c.text.trim() || c.text.length > maxInputBytes)
@@ -38,7 +38,8 @@ export async function rankActiveMemory(config: ActiveRankerConfig, query: string
     || (lexicalIds && (lexicalIds.length > 3 || new Set(lexicalIds).size !== lexicalIds.length
       || lexicalIds.some(id => !candidates.some(c => c.id === id))))) return { kind: 'unavailable', reason: 'capacity' };
   // Send exactly two qualified fields per document, even if the caller holds a richer object.
-  const input = JSON.stringify({ query, candidates: candidates.map(({ id, text }) => ({ id, text })), ...(lexicalIds && { lexicalIds }) });
+  const input = JSON.stringify({ query, candidates: candidates.map(({ id, text }) => ({ id, text })), ...(lexicalIds && { lexicalIds }),
+    ...(config.recall === 'rrf' && { fusion: 'rrf' }) });
   if (Buffer.byteLength(input) > maxInputBytes) return { kind: 'unavailable', reason: 'capacity' };
   busy = true;
   try {
@@ -85,7 +86,7 @@ function runWorker(config: ActiveRankerConfig, input: string, ids: string[], sig
       try {
         const output = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (lexicalIds) {
-          const hybrid = hybridCrossDecision(output?.rows, output?.denseIds, lexicalIds, ids);
+          const hybrid = hybridCrossDecision(output?.rows, output?.denseIds, lexicalIds, ids, config.recall === 'rrf');
           if (!hybrid) return resolve({ kind: 'unavailable', reason: 'invalid_scores' });
           const { decision, shortlist } = hybrid;
           return resolve(decision.reason === 'provided' ? { kind: 'selected', id: decision.id, shortlist }

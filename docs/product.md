@@ -1,5 +1,7 @@
 # DSH-Reforge 产品需求 v0.2
 
+源码分支提供可选的 RRF 双路融合、失败后重新规划和只读经验审核。独立实验用 100 道合成题检验修复、角色调度、断点恢复和本地 QLoRA，默认关闭训练。[运行步骤与实测](evaluation/repair-learning-loop.md) · [ADR077](decisions/077-repair-learning-loop.md)
+
 源码版支持在普通 DSH 修复对话中推迟经验检索。Agent 调用工具后，由宿主复现缺陷并查找适用于当前代码的带来源参考。[配置](installation.md) · [库存修复演示](../examples/post-failure/README.md) · [ADR073](decisions/073-post-failure-lookup.md)
 
 源码实验可复现同一任务上的工具菜单位置偏差，比较单次评分和双顺序评分，并分别记录检索、澄清和独立修复验收。[配对实验](evaluation/routing-order.md)

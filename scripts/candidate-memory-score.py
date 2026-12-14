@@ -69,7 +69,7 @@ class Ranker:
         vec = (hidden * weights).sum(axis=1) / weights.sum(axis=1)
         return vec / np.linalg.norm(vec, axis=1, keepdims=True)
 
-    def rank(self, query, docs, vectors, lexical_ids=None):
+    def rank(self, query, docs, vectors, lexical_ids=None, fuse=False):
         start = time.perf_counter()
         max_tokens = 128 if lexical_ids is None else 256
         similarities = vectors @ self.embed([query], max_tokens)[0]
@@ -77,7 +77,14 @@ class Ranker:
         order = dense_order
         if lexical_ids is not None:
             by_id = {doc["id"]: i for i, doc in enumerate(docs)}
-            order = list(dict.fromkeys(dense_order + [by_id[id_] for id_ in lexical_ids]))
+            lexical_order = [by_id[id_] for id_ in lexical_ids]
+            order = list(dict.fromkeys(dense_order + lexical_order))
+            if fuse:
+                scores = dict.fromkeys(order, 0.0)
+                for ranking in (dense_order, lexical_order):
+                    for rank, index in enumerate(ranking, start=1):
+                        scores[index] += 1 / (60 + rank)
+                order = sorted(order, key=lambda i: -scores[i])[:3]
         middle = time.perf_counter()
         logits, _ = self.cross.predict([(query, docs[i]["text"]) for i in order], max_tokens)
         end = time.perf_counter()
@@ -124,7 +131,10 @@ def main():
                 raise ValueError("Invalid lexical shortlist")
         model = Ranker(dense_dir, cross_dir)
         max_tokens = 128 if lexical_ids is None else 256
-        result = model.rank(query, docs, model.embed([d["text"] for d in docs], max_tokens), lexical_ids)
+        fuse = request.get("fusion") == "rrf"
+        if "fusion" in request and (not fuse or lexical_ids is None):
+            raise ValueError("Invalid fusion request")
+        result = model.rank(query, docs, model.embed([d["text"] for d in docs], max_tokens), lexical_ids, fuse)
         print(json.dumps(result))
         return
     model = Ranker(dense_dir, cross_dir)

@@ -9,7 +9,7 @@ const steps = [
   { id: 'read', action: 'read', dependsOn: [] }, { id: 'base', action: 'reproduce', dependsOn: ['read'] },
   { id: 'patch', action: 'patch', dependsOn: ['read', 'base'] }, { id: 'test', action: 'verify', dependsOn: ['patch'] },
 ];
-function fixture() {
+function fixture(adaptive = false) {
   const initial = 'def repair(state):\n    return False\n', fixed = 'def repair(state):\n    return True\n';
   let code = initial, patches = 0, checks = 0;
   const workspace: RepairWorkspace = { initialDigest: digest(initial), contractDigest: digest('fixed independent contract'), expectedCases: ['test_edge', 'test_normal'],
@@ -20,7 +20,7 @@ function fixture() {
       return { codeDigest: digest(phase === 'reproduce' ? initial : code), contractDigest: this.contractDigest, exitCode: pass ? 0 : 1, timedOut: false,
         cases: [{ id: 'test_edge', status: pass ? 'passed' : 'failed' }, { id: 'test_normal', status: 'passed' }] };
     } };
-  const runner = new RepairAgent('Preserve valid zero and independently verify the repair.', workspace);
+  const runner = new RepairAgent('Preserve valid zero and independently verify the repair.', workspace, undefined, 8192, 32, adaptive);
   let call = 0;
   const send = (tool: Parameters<RepairAgent['dispatch']>[1], args: unknown) => runner.dispatch('call_' + (++call), tool, args);
   const prepare = async () => {
@@ -40,6 +40,19 @@ test('independent bound case receipts, rather than plan or patch success, accept
   assert.equal((await f.send('repair_check', { revision, stepId: 'test' })).reason, 'tests_passed');
   assert.equal(f.runner.report().accepted, true); assert.equal(f.runner.snapshot().reason, 'independent_acceptance');
   assert(f.runner.snapshot().steps.every(s => s.state === 'completed'));
+});
+
+test('adaptive controller replans after a failed assertion and stops duplicate writes across plans', async () => {
+  const f = fixture(true);
+  const revision = await f.patch(f.initial);
+  const failed = await f.send('repair_check', { revision, stepId: 'test' });
+  assert.equal(failed.recovery?.action, 'replan');
+  assert.match(failed.recovery!.guidance, /test_edge/);
+  const next = await f.prepare();
+  const repeated = await f.send('repair_patch', { stepId: 'patch', revision: next.revision,
+    expectedDigest: next.read.codeDigest, path: 'target.py', code: f.initial });
+  assert.equal(repeated.recovery?.action, 'stop');
+  assert.equal(f.counts().patches, 1);
 });
 
 test('normal assistant completion without independent checks stops incomplete', () => {

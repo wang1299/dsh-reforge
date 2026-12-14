@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hashSchema } from './domain.js';
+import type { StudyAdmissionDiagnostic } from './study-admission-contract.js';
 
 const key = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
 export const repairStepSchema = z.object({ id: key, action: z.enum(['read', 'reproduce', 'patch', 'verify']),
@@ -25,7 +26,7 @@ export interface RepairWorkspace {
 }
 /** Only this explicit rejection certifies no write occurred. Other errors stop the run. */
 export class RepairRejected extends Error {
-  constructor(readonly reason: 'stale_file' | 'invalid_code') { super(reason); }
+  constructor(readonly reason: 'stale_file' | 'invalid_code', readonly diagnostic?: StudyAdmissionDiagnostic) { super(reason); }
 }
 
 export function validRepairPlan(steps: RepairStep[]): boolean {

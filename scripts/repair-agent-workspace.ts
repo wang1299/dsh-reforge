@@ -37,7 +37,7 @@ export async function repairWorkspace(root: string, item: StudyCase, execution: 
     async patch(expectedDigest, code) {
       const before = await read(); if (before.codeDigest !== expectedDigest) throw new RepairRejected('stale_file');
       try { execution.validate(code); } catch (error) {
-        if (error instanceof StudyValidationError && error.kind === 'rejected') throw new RepairRejected('invalid_code'); throw error;
+        if (error instanceof StudyValidationError && error.kind === 'rejected') throw new RepairRejected('invalid_code', error.diagnostic); throw error;
       }
       if ((await read()).codeDigest !== expectedDigest) throw new RepairRejected('stale_file');
       await writeStudyTarget(root, project, code); return read();

@@ -111,7 +111,7 @@ export async function repairDemo(scenario: Scenario = 'happy') {
       applicationId: selection.application.id, query: item.prompt, policy: { policy: 'evidence-mmr-v1', maxNoticeBytes: 6000 } }, 'source-order').text;
   };
   if (scenario === 'unknown') workspace.check = async () => { throw new Error('Injected unknown tool transport'); };
-  const runner = new RepairAgent(item.prompt, workspace, memory);
+  const runner = new RepairAgent(item.prompt, workspace, memory, 8192, 32, true);
   const adapter = new RepairScript(item.reference, item.before, scenario, selection.experience?.id ?? null);
   try {
     await runRepairLoop(runner, adapter);
