@@ -89,24 +89,41 @@ test('dataset preparation admits only qualified literal test suites without ML d
 
 test('published paired pilot totals match the individual receipts, including shared calls and abstentions', async () => {
   const data = JSON.parse(await readFile(join(studyRepository, 'docs/evaluation/public-repair-results.json'), 'utf8'));
-  const rows: (Parameters<typeof publicMetrics>[0][number] & { coverage: string[] })[] = data.rows;
+  const rows: (Parameters<typeof publicMetrics>[0][number] & { coverage: { patch: string; status: string }[] })[] = data.rows;
   assert.equal(rows.length, 20);
   assert.deepEqual(rows.map(r => r.id), data.plan.cases);
   assert.equal(new Set(rows.map(r => r.id)).size, 20);
   for (const [i, r] of rows.entries()) {
     assert.ok(r.id.startsWith(i < 10 ? 'quixbugs-' : 'humanevalfix-'));
     assert.equal(r.reused, !r.offered.length);
-    assert.equal(r.coverage.length, r.offered.length);
+    assert.deepEqual(r.coverage.map(e => e.patch), r.offered.map(e => e.patch));
+    assert.equal(new Set(r.offered.map(e => e.patch)).size, r.offered.length);
     if (r.reused) assert.deepEqual(r.direct, r.guided);
     for (const arm of [r.direct, r.fixed, r.guided]) {
       assert.ok(arm.attempts.length <= 2);
       assert.equal(arm.online, arm.attempts.at(-1)?.status === 'passed');
       if (arm.passed) assert.equal(arm.online, true);
+      const remaining = arm === r.direct ? [] : [...r.offered];
+      for (const attempt of arm.attempts) {
+        assert.match(attempt.patch, /^[0-9a-f]{64}$/);
+        if (attempt.method === 'generate') {
+          assert.equal(remaining.length, 0);
+          assert.notEqual(arm, r.fixed);
+          continue;
+        }
+        const index = remaining.findIndex(e => e.patch === attempt.patch && e.action === attempt.action);
+        assert.ok(index >= 0);
+        if (arm === r.fixed) assert.equal(index, 0);
+        remaining.splice(index, 1);
+        const grade = r.coverage.find(e => e.patch === attempt.patch)!.status;
+        assert.equal(attempt.status === 'passed', grade === 'passed' || grade === 'online-only');
+        assert.equal(arm.passed && attempt === arm.attempts.at(-1), grade === 'passed');
+      }
     }
   }
   assert.deepEqual(publicMetrics(rows), data.summary.all);
   assert.deepEqual(publicMetrics(rows.slice(0, 10)), data.summary.quixbugs);
   assert.deepEqual(publicMetrics(rows.slice(10)), data.summary.humanevalfix);
   assert.equal(rows.flatMap(r => r.coverage).length, data.coverage.edits);
-  assert.deepEqual(rows.filter(r => r.coverage.includes('passed')).map(r => r.id), data.coverage.solvable);
+  assert.deepEqual(rows.filter(r => r.coverage.some(e => e.status === 'passed')).map(r => r.id), data.coverage.solvable);
 });

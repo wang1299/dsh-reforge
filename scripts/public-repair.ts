@@ -103,8 +103,8 @@ export async function publicTask(root: string, task: PublicTask, infer: Infer, e
 }
 
 type Row = Awaited<ReturnType<typeof publicTask>>;
-type MetricRow = Pick<Row, 'id' | 'reused'> & { offered: readonly unknown[] } & Record<'direct' | 'fixed' | 'guided',
-  { online: boolean; passed: boolean; attempts: Pick<Row['direct']['attempts'][number], 'input' | 'output' | 'method' | 'status'>[] }>;
+type MetricRow = Pick<Row, 'id' | 'reused' | 'offered'> & Record<'direct' | 'fixed' | 'guided',
+  { online: boolean; passed: boolean; attempts: Omit<Row['direct']['attempts'][number], 'failed'>[] }>;
 export function publicMetrics(rows: MetricRow[]) {
   const totals = (key: 'direct' | 'fixed' | 'guided') => {
     const arms = rows.map(r => r[key]);
