@@ -139,6 +139,8 @@
     "repair:compare": "tsc && node dist/scripts/repair-comparison.js",
     "repair:search": "tsc && node dist/scripts/repair-search.js",
     "repair:audit": "tsc && node dist/scripts/repair-search-report.js",
+    "repair:public": "tsc && node dist/scripts/public-repair.js",
+    "repair:coverage": "tsc && node dist/scripts/public-repair-coverage.js",
     "memory:candidates": "tsc && node dist/scripts/candidate-memory-evaluate.js",
     "agent:active-memory": "tsc && node dist/scripts/active-memory-demo.js",
     "agent:contrastive": "tsc && node dist/scripts/contrastive-study.js",

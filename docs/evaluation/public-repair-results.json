@@ -1,0 +1,230 @@
+{
+  "plan": {
+    "inputs": "61111b3d7fb4d6cd43da7e086a11b1f087bd37a88327f2cb8bf077391e699377",
+    "editor": "1fbaa725419bd3b92df16655b5b35251ac0980f913bf3b24f95c91d2e8159c51",
+    "worker": "c7fa3ced2d6e5974d2ad4bac02ae9ab41042b54081df4ce1bc95300b9bc0f369",
+    "model": "a01136afdb2f50e58db7396ec439f84a2b9667454d496dba598b47ffb0de9388",
+    "sources": [
+      "4257f44b0ff1181dedaedee6a447e133219fcebf",
+      "9a41762f73a8cb23bb5811b73d5aab164efcf378"
+    ],
+    "cases": [
+      "quixbugs-kth",
+      "quixbugs-find_first_in_sorted",
+      "quixbugs-subsequences",
+      "quixbugs-quicksort",
+      "quixbugs-pascal",
+      "quixbugs-next_permutation",
+      "quixbugs-lis",
+      "quixbugs-is_valid_parenthesization",
+      "quixbugs-shunting_yard",
+      "quixbugs-max_sublist_sum",
+      "humanevalfix-110",
+      "humanevalfix-97",
+      "humanevalfix-54",
+      "humanevalfix-49",
+      "humanevalfix-109",
+      "humanevalfix-28",
+      "humanevalfix-47",
+      "humanevalfix-102",
+      "humanevalfix-123",
+      "humanevalfix-62"
+    ],
+    "inventory": {
+      "quixbugs": {
+        "total": 40,
+        "eligible": 15,
+        "excluded": {
+          "dependencies": 1,
+          "no_json_fixture": 9,
+          "reference_failed": 2,
+          "restricted_syntax": 9,
+          "signature": 1,
+          "special_comparator": 3
+        }
+      },
+      "humanevalfix": {
+        "total": 164,
+        "eligible": 80,
+        "excluded": {
+          "nonliteral_assertion": 7,
+          "not_single_function": 1,
+          "reference_failed": 1,
+          "restricted_syntax": 23,
+          "test_shape": 49,
+          "test_size": 3
+        }
+      }
+    },
+    "proposals": 2
+  },
+  "runtime": {
+    "device": "cuda",
+    "format": "nf4",
+    "compute": "torch.bfloat16",
+    "architecture": "qwen2"
+  },
+  "summary": {
+    "all": {
+      "tasks": 20,
+      "withMenu": 11,
+      "reused": 9,
+      "direct": {
+        "online": 15,
+        "passed": 14,
+        "calls": 26,
+        "physicalCalls": 26,
+        "input": 7157,
+        "output": 2051,
+        "executions": 22,
+        "rejected": 0,
+        "duplicate": 4
+      },
+      "fixed": {
+        "online": 0,
+        "passed": 0,
+        "calls": 0,
+        "physicalCalls": 0,
+        "input": 0,
+        "output": 0,
+        "executions": 21,
+        "rejected": 0,
+        "duplicate": 0
+      },
+      "guided": {
+        "online": 9,
+        "passed": 9,
+        "calls": 25,
+        "physicalCalls": 15,
+        "input": 10974,
+        "output": 781,
+        "executions": 31,
+        "rejected": 0,
+        "duplicate": 1
+      },
+      "gained": [],
+      "lost": [
+        "quixbugs-pascal",
+        "quixbugs-next_permutation",
+        "quixbugs-is_valid_parenthesization",
+        "quixbugs-shunting_yard",
+        "humanevalfix-110"
+      ]
+    },
+    "quixbugs": {
+      "tasks": 10,
+      "withMenu": 8,
+      "reused": 2,
+      "direct": {
+        "online": 7,
+        "passed": 6,
+        "calls": 14,
+        "physicalCalls": 14,
+        "input": 3954,
+        "output": 1394,
+        "executions": 12,
+        "rejected": 0,
+        "duplicate": 2
+      },
+      "fixed": {
+        "online": 0,
+        "passed": 0,
+        "calls": 0,
+        "physicalCalls": 0,
+        "input": 0,
+        "output": 0,
+        "executions": 15,
+        "rejected": 0,
+        "duplicate": 0
+      },
+      "guided": {
+        "online": 2,
+        "passed": 2,
+        "calls": 13,
+        "physicalCalls": 10,
+        "input": 6118,
+        "output": 429,
+        "executions": 18,
+        "rejected": 0,
+        "duplicate": 1
+      },
+      "gained": [],
+      "lost": [
+        "quixbugs-pascal",
+        "quixbugs-next_permutation",
+        "quixbugs-is_valid_parenthesization",
+        "quixbugs-shunting_yard"
+      ]
+    },
+    "humanevalfix": {
+      "tasks": 10,
+      "withMenu": 3,
+      "reused": 7,
+      "direct": {
+        "online": 8,
+        "passed": 8,
+        "calls": 12,
+        "physicalCalls": 12,
+        "input": 3203,
+        "output": 657,
+        "executions": 10,
+        "rejected": 0,
+        "duplicate": 2
+      },
+      "fixed": {
+        "online": 0,
+        "passed": 0,
+        "calls": 0,
+        "physicalCalls": 0,
+        "input": 0,
+        "output": 0,
+        "executions": 6,
+        "rejected": 0,
+        "duplicate": 0
+      },
+      "guided": {
+        "online": 7,
+        "passed": 7,
+        "calls": 12,
+        "physicalCalls": 5,
+        "input": 4856,
+        "output": 352,
+        "executions": 13,
+        "rejected": 0,
+        "duplicate": 0
+      },
+      "gained": [],
+      "lost": [
+        "humanevalfix-110"
+      ]
+    }
+  },
+  "coverage": {
+    "tasks": 20,
+    "withMenu": 11,
+    "edits": 28,
+    "solvable": []
+  },
+  "rows": [
+    {"id":"quixbugs-kth","checks":7,"originalFailures":4,"offered":["swap_adjacent","swap_adjacent"],"coverage":["failed","failed"],"reused":false,"direct":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":237,"output":117},{"method":"generate","action":"generate","status":"duplicate","input":388,"output":117}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0},{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"swap_adjacent","status":"behavior","input":440,"output":1},{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0}]}},
+    {"id":"quixbugs-find_first_in_sorted","checks":7,"originalFailures":3,"offered":["swap_adjacent"],"coverage":["failed"],"reused":false,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":256,"output":91}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0}]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0},{"method":"generate","action":"generate","status":"passed","input":385,"output":91}]}},
+    {"id":"quixbugs-subsequences","checks":12,"originalFailures":10,"offered":["batch_distinct","guard_nonnull"],"coverage":["failed","failed"],"reused":false,"direct":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":239,"output":85},{"method":"generate","action":"generate","status":"behavior","input":355,"output":74}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":390,"output":1},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]}},
+    {"id":"quixbugs-quicksort","checks":13,"originalFailures":1,"offered":[],"coverage":[],"reused":true,"direct":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":167,"output":81},{"method":"generate","action":"generate","status":"duplicate","input":279,"output":81}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":167,"output":81},{"method":"generate","action":"generate","status":"duplicate","input":279,"output":81}]}},
+    {"id":"quixbugs-pascal","checks":5,"originalFailures":4,"offered":["batch_distinct","guard_nonnull","batch_distinct","guard_nonnull"],"coverage":["failed","failed","failed","failed"],"reused":false,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":271,"output":80}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":708,"output":1},{"method":"rank","action":"guard_nonnull","status":"behavior","input":738,"output":1}]}},
+    {"id":"quixbugs-next_permutation","checks":8,"originalFailures":8,"offered":["batch_distinct","guard_nonnull"],"coverage":["failed","failed"],"reused":false,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":266,"output":114},{"method":"generate","action":"generate","status":"passed","input":414,"output":123}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":511,"output":1},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]}},
+    {"id":"quixbugs-lis","checks":12,"originalFailures":4,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":260,"output":167}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":260,"output":167}]}},
+    {"id":"quixbugs-is_valid_parenthesization","checks":3,"originalFailures":1,"offered":["batch_distinct","guard_nonnull"],"coverage":["failed","failed"],"reused":false,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":210,"output":71}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":349,"output":1},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]}},
+    {"id":"quixbugs-shunting_yard","checks":6,"originalFailures":4,"offered":["guard_unseen","batch_distinct","guard_nonnull"],"coverage":["failed","failed","failed"],"reused":false,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":384,"output":120}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"guard_unseen","status":"behavior","input":0,"output":0},{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"guard_unseen","status":"behavior","input":743,"output":1},{"method":"rank","action":"batch_distinct","status":"behavior","input":773,"output":1}]}},
+    {"id":"quixbugs-max_sublist_sum","checks":6,"originalFailures":4,"offered":["batch_distinct","guard_nonnull"],"coverage":["failed","failed"],"reused":false,"direct":{"online":true,"passed":false,"failedExtra":1,"attempts":[{"method":"generate","action":"generate","status":"passed","input":228,"output":73}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":375,"output":1},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]}},
+    {"id":"humanevalfix-110","checks":7,"originalFailures":4,"offered":["batch_distinct","guard_nonnull","batch_distinct","guard_nonnull"],"coverage":["failed","failed","failed","failed"],"reused":false,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":326,"output":74}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":711,"output":1},{"method":"rank","action":"guard_nonnull","status":"behavior","input":741,"output":1}]}},
+    {"id":"humanevalfix-97","checks":8,"originalFailures":5,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":194,"output":28}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":194,"output":28}]}},
+    {"id":"humanevalfix-54","checks":7,"originalFailures":3,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":196,"output":25}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":196,"output":25}]}},
+    {"id":"humanevalfix-49","checks":7,"originalFailures":7,"offered":["batch_distinct","guard_nonnull"],"coverage":["failed","failed"],"reused":false,"direct":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":189,"output":57},{"method":"generate","action":"generate","status":"duplicate","input":280,"output":57}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"batch_distinct","status":"behavior","input":0,"output":0},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":276,"output":1},{"method":"fixed","action":"guard_nonnull","status":"behavior","input":0,"output":0}]}},
+    {"id":"humanevalfix-109","checks":5,"originalFailures":2,"offered":["swap_adjacent","swap_adjacent","batch_distinct","guard_nonnull"],"coverage":["failed","failed","failed","failed"],"reused":false,"direct":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"generate","action":"generate","status":"behavior","input":426,"output":61},{"method":"generate","action":"generate","status":"duplicate","input":518,"output":61}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0},{"method":"fixed","action":"swap_adjacent","status":"behavior","input":0,"output":0}]},"guided":{"online":false,"passed":false,"failedExtra":null,"attempts":[{"method":"rank","action":"batch_distinct","status":"behavior","input":817,"output":1},{"method":"rank","action":"swap_adjacent","status":"behavior","input":847,"output":1}]}},
+    {"id":"humanevalfix-28","checks":3,"originalFailures":2,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":114,"output":28}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":114,"output":28}]}},
+    {"id":"humanevalfix-47","checks":5,"originalFailures":2,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":198,"output":66}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":198,"output":66}]}},
+    {"id":"humanevalfix-102","checks":8,"originalFailures":2,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":203,"output":82}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":203,"output":82}]}},
+    {"id":"humanevalfix-123","checks":4,"originalFailures":3,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":375,"output":93}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":375,"output":93}]}},
+    {"id":"humanevalfix-62","checks":5,"originalFailures":5,"offered":[],"coverage":[],"reused":true,"direct":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":184,"output":25}]},"fixed":{"online":false,"passed":false,"failedExtra":null,"attempts":[]},"guided":{"online":true,"passed":true,"failedExtra":0,"attempts":[{"method":"generate","action":"generate","status":"passed","input":184,"output":25}]}}
+  ]
+}
