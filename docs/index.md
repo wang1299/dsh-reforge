@@ -6,11 +6,12 @@
 
 - [检查经验与复验代码变更](memory-maintenance.md)涵盖只读检查、共享来源提示，以及由所有者确认后按原用例复验。
 - [验收驱动的修复 Agent 示例](../examples/repair-agent/README.md)用脚本响应演练原生工具、任务重规划和独立验收，全程无需模型 API。
-- [结构化补丁搜索与逐题复核](evaluation/repair-search.md)比较同一批 20 道合成回归题上的直接生成、固定顺序和 3B 模型选补丁。
 - [本地语义准入与拒选评测](evaluation/semantic-memory-v1.md)记录了单候选离线对照。与余弦相似度相比，意图门槛少了 11 次误供，也少选了 2 个正例。
 - [Agent 经验上下文编译](agent-context.md)说明如何在真实 DSH 请求中启用带来源和字节预算的经验参考，并复现同预算对照。
 
-最新真实研究：[三组均10/12，42次实际请求，未观察到通过率提升](evaluation/benefit-live-20261109.md)。源码工作台的“效果对照”可只读导入本机报告；使用和边界见[研究报告阅读指南](evaluation/study-report-view.md)。
+源码中的补丁搜索实验分别记录了[合成回归题](evaluation/repair-search.md)和[公开 Python 题](evaluation/public-repair.md)的结果。两次实验使用同一个编辑器，模型辅助搜索在前者多通过 12 题，在后者少通过 5 题。
+
+真实经验对照研究中[三组均通过 10/12，42 次实际请求，未观察到通过率提升](evaluation/benefit-live-20261109.md)。源码工作台的“效果对照”可只读导入本机报告，使用和边界见[研究报告阅读指南](evaluation/study-report-view.md)。
 
 最新工程性能：[运行检查P50减少48.7%及逐次测量](evaluation/runtime-freeze-performance.md)。这是单机公开Node闭包的检查性能，不是模型速度或经验收益；结果页已能解释各阶段耗时。
 

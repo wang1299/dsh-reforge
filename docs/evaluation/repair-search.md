@@ -4,6 +4,8 @@
 
 [逐题数据与摘要](repair-search-results.json) · [设计](../decisions/078-structured-patch-search.md) · [编辑器](../../scripts/repair-edits.py) · [搜索](../../scripts/repair-search.ts) · [额外检查](../../scripts/repair-search-audit.ts)
 
+**迁移结果**　同一个编辑器在 [20 道公开 Python 题](public-repair.md)上生成了 28 个候选，全套复核通过 0 个。直接生成修好 14 道，模型选择加回退修好 9 道。这里的合成题收益不适用于那批公开题。
+
 ## 怎样读这次实验
 
 题目来自 [ADR077](../decisions/077-repair-learning-loop.md) 中的操作顺序和幂等性两类。我们已经看过这批失败案例，并针对这些错误模式设计编辑规则。这 20 题现在用作开发回归，不能估计真实仓库或未见题型的修复率。本次只研究生成与补丁选择，未测量记忆检索、QLoRA 或多角色协作的收益。运行入口限于源码中的独立合成工程，未接管普通 DSH 对话或安装包的项目文件。

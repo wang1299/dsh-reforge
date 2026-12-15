@@ -7,7 +7,9 @@ These features ship in `0.1.0-alpha.3`. [Run the repair Agent and semantic repla
 - [Compare local semantic admission policies](evaluation/semantic-memory-v1.md#english). On the offline single-candidate evaluation, intent gating removed 11 false offers and lost two positives compared with cosine alone.
 - [Enable source-preserving context planning](agent-context.md) to fit cited facts within a byte budget. In the [frozen comparison](evaluation/context-packing-v1.md#english), MMR covered fewer relevant facets than source order.
 
-Latest real study: [all arms10/12;42 actual requests; no observed acceptance benefit](evaluation/benefit-live-20261109.md#english). The unpublished workbench can inspect a local report without uploads or model calls: [report reader](evaluation/study-report-view.md#english).
+Source-only repair experiments compare the same editor on [synthetic regressions](evaluation/repair-search.md) and [public Python tasks](evaluation/public-repair.md#english). Model-guided search passed 12 more regressions and five fewer public tasks than direct generation.
+
+The [live memory study](evaluation/benefit-live-20261109.md#english) recorded 10/12 for each arm and 42 actual requests, with no observed acceptance benefit. The unpublished [report reader](evaluation/study-report-view.md#english) can inspect a local report without uploads or model calls.
 
 Engineering result: [48.7% lower local guard-check P50 with per-observation data](evaluation/runtime-freeze-performance.md#english). This measures the public Node closure, not model latency or task-quality benefit. The source workbench now explains timing boundaries.
 

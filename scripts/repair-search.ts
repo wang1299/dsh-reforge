@@ -30,7 +30,7 @@ export function enumerateEdits(root: string, source: string): Edit[] {
   return edits;
 }
 
-interface Attempt {
+export interface Attempt {
   method: 'fixed' | 'rank' | 'generate'; action: Edit['action'] | 'generate'; patch: string;
   status: 'admission' | 'behavior' | 'duplicate' | 'passed'; input: number; output: number; failed: string[];
 }
@@ -42,7 +42,7 @@ export function selectionPrompt(task: Pick<RepairCase, 'prompt' | 'before'>, edi
 }
 
 export async function searchRepair(root: string, execution: StudyExecutionPort, item: RepairCase,
-  infer?: Infer, enumerate: typeof enumerateEdits = enumerateEdits) {
+  infer?: Infer, enumerate: typeof enumerateEdits = enumerateEdits, admissionHint?: string) {
   const start = performance.now();
   const original = await checkRepair(root, execution, item, item.before);
   if (!original.failed.length) throw new Error('Not reproduced');
@@ -90,7 +90,7 @@ export async function searchRepair(root: string, execution: StudyExecutionPort, 
     } catch (error) {
       if (!(error instanceof StudyValidationError) || error.kind !== 'rejected') throw error;
       attempt.status = 'admission';
-      feedback = recoverRepair('admission', 1, error.diagnostic).guidance;
+      feedback = admissionHint ?? recoverRepair('admission', 1, error.diagnostic).guidance;
     }
     if (Buffer.byteLength(code) <= 4096) feedback += '\nPrevious failed proposal:\n' + code;
   }
